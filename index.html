@@ -89,7 +89,9 @@
     <div class="row" style="margin-top:12px">
       <button id="saveSettings">Save &amp; test</button>
       <button class="danger" id="forget">Forget key</button>
+      <button class="ghost" id="diagBtn">Run diagnostics</button>
     </div>
+    <pre id="diagOut" class="hidden" style="white-space:pre-wrap;font-size:12px;background:#0c0e12;border-radius:8px;padding:10px;margin-top:10px;color:var(--text)"></pre>
     <div class="err" id="settingsErr"></div>
   </section>
 
@@ -154,7 +156,7 @@ window.__onGCastApiAvailable = ok => { window.__castOk = ok; if (ok && window.in
 // ---------- Auto-update ----------
 // Bump APP_VERSION with every release. On open (and when returning to the tab) the app
 // fetches a fresh copy of itself, and reloads if the version changed.
-const APP_VERSION = '8'
+const APP_VERSION = '9'
 async function checkForUpdate(){
   try {
     const res = await fetch(location.pathname, { cache: 'reload' })  // also refreshes Safari's saved copy
@@ -283,6 +285,41 @@ async function testConnection(){
     showSettings(true); $('#settingsErr').textContent = e.message
     return false
   }
+}
+
+// ---------- Diagnostics ----------
+$('#diagBtn').onclick = async () => {
+  const out = $('#diagOut'); out.classList.remove('hidden')
+  const proxyInput = $('#proxy').value.trim()
+  const keyInput = cleanKey($('#apiKey').value)
+  const lines = [`App version ${APP_VERSION} · ${navigator.userAgent.match(/(CriOS|FxiOS|EdgiOS|Brave|Version)\/[\d.]+/)?.[0] || ''}`,
+                 `Proxy field: ${proxyInput || '(empty)'}`,
+                 `Key: ${keyInput ? keyInput.length + ' chars, ' + keyInput.slice(0,4) + '…' : '(empty)'}`]
+  const show = () => out.textContent = lines.join('\n')
+  show()
+  let pb = proxyInput
+  if (pb && !/^https?:\/\//i.test(pb)) pb = 'https://' + pb
+  pb = pb.replace(/\/+$/, '').replace(/\/v1\/api$/i, '')
+  async function test(label, url, opts){
+    lines.push(`… ${label}`); show()
+    const t0 = performance.now()
+    let line
+    try {
+      const r = await fetch(url, opts)
+      const txt = (await r.text()).slice(0, 140).replace(/\s+/g, ' ')
+      line = `${r.ok ? '✅' : '⚠️'} ${label}: HTTP ${r.status} – ${txt}`
+    } catch (e) {
+      line = `❌ ${label}: ${e.name}: ${e.message}`
+    }
+    lines[lines.length - 1] = line + ` (${Math.round(performance.now() - t0)} ms)`; show()
+  }
+  await test('Direct TorBox, with key', 'https://api.torbox.app/v1/api/user/me', { headers: { Authorization: 'Bearer ' + keyInput } })
+  if (pb){
+    await test('Proxy, plain request', pb + '/tcsv/search?q=ubuntu')
+    await test('Proxy, no key', pb + '/v1/api/user/me')
+    await test('Proxy, with key', pb + '/v1/api/user/me', { headers: { Authorization: 'Bearer ' + keyInput } })
+  }
+  lines.push('Done. Screenshot this and send it to Claude.'); show()
 }
 
 // ---------- Add ----------
