@@ -141,7 +141,11 @@ function eta(s){
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])) }
 
 // ---------- API ----------
-function base(){ return (store.proxy || API_HOST).replace(/\/+$/, '') }
+function base(){
+  let b = (store.proxy || API_HOST).trim()
+  if (!/^https?:\/\//i.test(b)) b = 'https://' + b
+  return b.replace(/\/+$/, '').replace(/\/v1\/api$/i, '')
+}
 
 async function api(path, { method = 'GET', body, json } = {}){
   const headers = { Authorization: 'Bearer ' + store.key }
@@ -152,7 +156,7 @@ async function api(path, { method = 'GET', body, json } = {}){
     res = await fetch(base() + '/v1/api' + path, { method, headers, body: payload })
   } catch (e) {
     const err = new Error(store.proxy
-      ? 'Could not reach your proxy. Check the proxy URL.'
+      ? 'Could not reach your proxy. Check the URL. It should look like https://tor-client.NAME.workers.dev'
       : 'Your browser blocked the direct connection to TorBox. Set up the proxy (see README) and paste its URL in Settings.')
     err.network = true; throw err
   }

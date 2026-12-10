@@ -9,11 +9,13 @@ const TARGET = 'https://api.torbox.app'
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || ''
-    const allowed = (env.ALLOWED_ORIGIN || '').split(',').map(s => s.trim()).filter(Boolean)
-    const ok = allowed.length === 0 || allowed.includes(origin)
+    const norm = s => s.trim().toLowerCase().replace(/\/+$/, '')
+    const allowed = (env.ALLOWED_ORIGIN || '').split(',').map(norm).filter(Boolean)
+    const ok = allowed.length === 0 || allowed.includes(norm(origin))
 
     const cors = {
-      'Access-Control-Allow-Origin': ok ? origin || '*' : 'null',
+      // Echo the origin even when refused, so the app can show the real error message
+      'Access-Control-Allow-Origin': origin || '*',
       'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Authorization, Content-Type',
       'Access-Control-Max-Age': '86400',
@@ -21,7 +23,9 @@ export default {
     }
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
-    if (!ok) return new Response('Origin not allowed', { status: 403, headers: cors })
+    if (!ok) return Response.json(
+      { success: false, detail: `Proxy refused this site (${origin}). Set ALLOWED_ORIGIN in Cloudflare to exactly: ${origin}` },
+      { status: 403, headers: cors })
 
     const url = new URL(request.url)
     if (!url.pathname.startsWith('/v1/api/')) return new Response('Not found', { status: 404, headers: cors })
