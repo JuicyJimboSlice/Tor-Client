@@ -10,8 +10,9 @@
 // Setup: Cloudflare dashboard → Workers & Pages → your Worker → Edit code → paste this file → Deploy.
 // Optional: Settings → Variables → ALLOWED_ORIGIN = https://<your-username>.github.io
 //           (only needed if you also use the GitHub Pages copy of the app)
-// Optional (Trakt sync): Settings → Variables and Secrets → add TRAKT_CLIENT_ID and TRAKT_CLIENT_SECRET (as Secret)
-//           from your app at https://trakt.tv/oauth/applications
+// Optional (Trakt sync): Settings → Variables and Secrets → add TRAKT_CLIENT_ID from your app at
+//           https://trakt.tv/oauth/applications (new Trakt apps use PKCE and have no secret; older apps may
+//           also add TRAKT_CLIENT_SECRET as a Secret). Set the app's Redirect URI to https://<this-worker>/
 
 const TARGET = 'https://api.torbox.app'
 const TCSV_TARGET = 'https://torrents-csv.com/service'
@@ -72,24 +73,28 @@ export default {
 
       // Trakt: is it set up?
       if (url.pathname === '/trakt-config') {
-        return Response.json({ configured: !!(env.TRAKT_CLIENT_ID && env.TRAKT_CLIENT_SECRET) })
+        // The Client ID is public (it appears in Trakt's sign-in link anyway); the secret, if any, never leaves here
+        return Response.json({ configured: !!env.TRAKT_CLIENT_ID, client_id: env.TRAKT_CLIENT_ID || null })
       }
       // Trakt API, with this Worker adding the app keys so the secret never reaches the browser
       if (url.pathname.startsWith('/trakt/')) {
         if (!sameOrigin) return new Response('Forbidden', { status: 403 })
-        if (!env.TRAKT_CLIENT_ID || !env.TRAKT_CLIENT_SECRET) return Response.json({ error: 'Trakt is not set up in the Worker' }, { status: 501 })
+        if (!env.TRAKT_CLIENT_ID) return Response.json({ error: 'Trakt is not set up in the Worker' }, { status: 501 })
         const path = url.pathname.slice('/trakt'.length)
         let body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.text()
         if (path.startsWith('/oauth/')) {
           const j = body ? JSON.parse(body) : {}
           j.client_id = env.TRAKT_CLIENT_ID
-          if (path !== '/oauth/device/code') j.client_secret = env.TRAKT_CLIENT_SECRET
-          if (path === '/oauth/token') j.redirect_uri = j.redirect_uri || 'urn:ietf:wg:oauth:2.0:oob'
+          // PKCE apps have no secret; older apps that still have one keep sending it
+          if (env.TRAKT_CLIENT_SECRET && path !== '/oauth/device/code') j.client_secret = env.TRAKT_CLIENT_SECRET
           body = JSON.stringify(j)
         }
         const h = { 'Content-Type': 'application/json', 'trakt-api-version': '2', 'trakt-api-key': env.TRAKT_CLIENT_ID, 'User-Agent': 'Tor-Client/1.0' }
         if (request.headers.get('Authorization')) h['Authorization'] = request.headers.get('Authorization')
-        const r = await fetch('https://api.trakt.tv' + path + url.search, { method: request.method, headers: h, body })
+        let r = await fetch('https://api.trakt.tv' + path + url.search, { method: request.method, headers: h, body })
+        // Trakt also serves sign-in from auth.trakt.tv; try it if the API host doesn't handle the OAuth call
+        if (path.startsWith('/oauth/') && (r.status === 404 || r.status === 405))
+          r = await fetch('https://auth.trakt.tv' + path + url.search, { method: request.method, headers: h, body })
         return new Response(r.body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/json' } })
       }
 

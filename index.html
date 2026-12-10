@@ -286,7 +286,7 @@ window.__onGCastApiAvailable = ok => { window.__castOk = ok; if (ok && window.in
 // ---------- Auto-update ----------
 // Bump APP_VERSION with every release. On open (and when returning to the tab) the app
 // fetches a fresh copy of itself, and reloads if the version changed.
-const APP_VERSION = '13'
+const APP_VERSION = '14'
 async function checkForUpdate(){
   try {
     const res = await fetch(location.pathname, { cache: 'reload' })  // also refreshes Safari's saved copy
@@ -1643,12 +1643,12 @@ let trakt = {}
 try { trakt = JSON.parse(localStorage.getItem('tb_trakt') || '{}') } catch {}
 function saveTrakt(){ try { localStorage.setItem('tb_trakt', JSON.stringify(trakt)) } catch {} }
 const traktOn = () => !!trakt.access
-let traktConfigured = null
+let traktConfigured = null, traktClientId = null
 async function traktStatusUI(){
   const st = $('#traktStatus'), c = $('#traktConnect'), d = $('#traktDisconnect')
   if (!(SELF_HOSTED || store.proxy)){ st.textContent = 'needs the Cloudflare Worker'; c.classList.add('hidden'); d.classList.add('hidden'); return }
   if (traktConfigured === null){
-    try { traktConfigured = (await (await fetch(base() + '/trakt-config')).json()).configured } catch { traktConfigured = false }
+    try { const c = await (await fetch(base() + '/trakt-config', { cache: 'no-store' })).json(); traktConfigured = !!c.configured; traktClientId = c.client_id } catch { traktConfigured = false }
   }
   if (!traktConfigured){ st.textContent = 'not set up yet (see README)'; c.classList.add('hidden'); d.classList.toggle('hidden', !traktOn()); return }
   st.textContent = traktOn() ? `connected${trakt.user ? ' as ' + trakt.user : ''} ✓` : 'not connected'
@@ -1657,7 +1657,7 @@ async function traktStatusUI(){
 async function traktFetch(path, opts = {}){
   if (trakt.exp && Date.now() > trakt.exp - 864e5 && trakt.refresh){
     const r = await fetch(base() + '/trakt/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: trakt.refresh, grant_type: 'refresh_token' }) })
+      body: JSON.stringify({ refresh_token: trakt.refresh, grant_type: 'refresh_token', redirect_uri: traktRedirect() }) })
     if (r.ok){ const j = await r.json(); trakt.access = j.access_token; trakt.refresh = j.refresh_token; trakt.exp = (j.created_at + j.expires_in) * 1000; saveTrakt() }
     else if (r.status === 401){ trakt = {}; saveTrakt(); throw new Error('Trakt sign-in expired. Reconnect in Settings.') }
   }
@@ -1665,37 +1665,46 @@ async function traktFetch(path, opts = {}){
   if (r.status === 401){ trakt = {}; saveTrakt(); traktStatusUI(); throw new Error('Trakt sign-in expired. Reconnect in Settings.') }
   return r
 }
-let traktPoll = null
+// Sign in with Trakt (Authorization Code + PKCE): go to Trakt, approve, come back here with a code
+function traktRedirect(){ return location.origin + '/' }
+function b64url(bytes){ return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }
 $('#traktConnect').onclick = async () => {
   const box = $('#traktCode')
   try {
-    const r = await fetch(base() + '/trakt/oauth/device/code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
-    if (!r.ok) throw new Error('Trakt said ' + r.status)
-    const d = await r.json()
-    box.innerHTML = `Go to <a href="${esc(d.verification_url)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(d.verification_url.replace(/^https?:\/\//, ''))}</a> and enter
-      <b style="font-size:18px;letter-spacing:2px;color:var(--text)">${esc(d.user_code)}</b>
-      <button class="ghost" id="traktCopy" style="padding:4px 8px;font-size:12px;margin-left:6px">Copy</button><br>Waiting for you to approve…`
-    $('#traktCopy').onclick = () => navigator.clipboard.writeText(d.user_code).then(() => toast('Code copied'), () => {})
-    let interval = (d.interval || 5) * 1000
-    const until = Date.now() + (d.expires_in || 600) * 1000
-    clearTimeout(traktPoll)
-    const poll = async () => {
-      if (Date.now() > until){ box.textContent = 'The code expired. Tap Connect to try again.'; return }
-      const t = await fetch(base() + '/trakt/oauth/device/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: d.device_code }) })
-      if (t.status === 200){
-        const j = await t.json()
-        trakt = { access: j.access_token, refresh: j.refresh_token, exp: (j.created_at + j.expires_in) * 1000 }
-        saveTrakt()
-        try { const u = await (await traktFetch('/users/settings')).json(); trakt.user = u.user && (u.user.username || u.user.name); saveTrakt() } catch {}
-        box.textContent = ''; toast('Trakt connected'); traktStatusUI(); return
-      }
-      if (t.status === 429) interval += 1000
-      else if (t.status === 400) {} // still waiting
-      else { box.textContent = t.status === 418 ? 'You denied access on Trakt.' : 'That code is no longer valid. Tap Connect to try again.'; return }
-      traktPoll = setTimeout(poll, interval)
-    }
-    traktPoll = setTimeout(poll, interval)
+    if (!traktClientId){ traktConfigured = null; await traktStatusUI() }
+    if (!traktClientId) throw new Error('the Worker has no TRAKT_CLIENT_ID')
+    const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)))
+    const state = b64url(crypto.getRandomValues(new Uint8Array(16)))
+    const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))
+    localStorage.setItem('tb_trakt_pkce', JSON.stringify({ verifier, state, at: Date.now() }))
+    const q = new URLSearchParams({ response_type: 'code', client_id: traktClientId, redirect_uri: traktRedirect(),
+      state, code_challenge: challenge, code_challenge_method: 'S256' })
+    box.textContent = 'Opening Trakt…'
+    location.href = 'https://auth.trakt.tv/oauth/authorize?' + q
   } catch (e) { box.textContent = 'Could not start Trakt sign-in: ' + e.message }
+}
+// Back from Trakt with ?code=…&state=…
+async function finishTraktSignIn(){
+  const qs = new URLSearchParams(location.search)
+  const code = qs.get('code'), state = qs.get('state'), err = qs.get('error')
+  if (!code && !err) return
+  history.replaceState(null, '', location.pathname)
+  let saved = null
+  try { saved = JSON.parse(localStorage.getItem('tb_trakt_pkce') || 'null') } catch {}
+  localStorage.removeItem('tb_trakt_pkce')
+  if (err) return toast('Trakt sign-in was cancelled')
+  if (!saved || saved.state !== state) return toast('Trakt sign-in expired. Tap Connect again.')
+  try {
+    const r = await fetch(base() + '/trakt/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, code_verifier: saved.verifier, grant_type: 'authorization_code', redirect_uri: traktRedirect() }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || ('Trakt said ' + r.status))
+    trakt = { access: j.access_token, refresh: j.refresh_token, exp: ((j.created_at || Date.now() / 1000) + (j.expires_in || 7776000)) * 1000 }
+    saveTrakt()
+    try { const u = await (await traktFetch('/users/settings')).json(); trakt.user = u.user && (u.user.username || u.user.name); saveTrakt() } catch {}
+    toast('Trakt connected' + (trakt.user ? ' as ' + trakt.user : '') + ' ✓')
+    traktStatusUI()
+  } catch (e) { toast('Trakt sign-in failed: ' + e.message); showSettings(true); $('#traktCode').textContent = 'Sign-in failed: ' + e.message }
 }
 $('#traktDisconnect').onclick = async () => {
   if (!confirm('Disconnect Trakt from this app?')) return
@@ -1854,6 +1863,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 ;(async () => {
   if (!store.key){ $('#who').textContent = 'Not connected'; showSettings(true); render(); return }
   if (await testConnection()) await refresh(true)
+  await finishTraktSignIn()
   // ?add=… or ?magnet=… auto-add (used by the iPhone Shortcut)
   const qs = new URLSearchParams(location.search)
   const incoming = qs.get('add') || qs.get('magnet')

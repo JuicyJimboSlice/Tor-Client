@@ -52,10 +52,10 @@ Don't use a public CORS proxy. It would see your API key.
 The app checks for a new version each time it opens or comes back to the screen, and reloads itself when there is one. When you change `index.html`, increase `APP_VERSION` near the top of the script so open copies pick up the change.
 
 ## Trakt setup (one time)
-1. On trakt.tv, go to **Settings → Your API Apps → New Application** (https://trakt.tv/oauth/applications/new).
-2. Name it `Tor-Client`, set **Redirect uri** to `urn:ietf:wg:oauth:2.0:oob`, and save.
-3. In Cloudflare, open your **tor-client** Worker → **Settings → Variables and Secrets**. Add `TRAKT_CLIENT_ID` (your app's Client ID) and `TRAKT_CLIENT_SECRET` (the Client Secret, added as type **Secret**). Deploy.
-4. In the app, open ⚙︎ → Trakt → **Connect**, and enter the code shown on trakt.tv/activate.
+1. On trakt.tv, create an API app (https://trakt.tv/oauth/applications/new) named `Tor-Client`.
+2. In the app's **Settings**, set **Redirect URI** to your Worker's address with a slash at the end, for example `https://tor-client.<you>.workers.dev/`, and save.
+3. In Cloudflare, open your **tor-client** Worker → **Settings → Variables and Secrets** → add `TRAKT_CLIENT_ID` with your app's Client ID, then deploy. New Trakt apps use PKCE sign-in and have no Client Secret. If yours is an older app with one, you can also add `TRAKT_CLIENT_SECRET` as a Secret.
+4. In the app, open ⚙︎ → Trakt → **Connect**, approve on Trakt, and you'll be brought back, signed in.
 
 ## iPhone Shortcut: send magnets and links from anywhere
 This adds things to TorBox straight from the Share button, without opening the app.
