@@ -5,6 +5,7 @@
 // Then under Settings → Variables, add ALLOWED_ORIGIN = https://<your-username>.github.io
 
 const TARGET = 'https://api.torbox.app'
+const SEARCH_TARGET = 'https://search-api.torbox.app'
 
 export default {
   async fetch(request, env) {
@@ -28,9 +29,12 @@ export default {
       { status: 403, headers: cors })
 
     const url = new URL(request.url)
-    if (!url.pathname.startsWith('/v1/api/')) return new Response('Not found', { status: 404, headers: cors })
+    let upstreamUrl
+    if (url.pathname.startsWith('/v1/api/')) upstreamUrl = TARGET + url.pathname + url.search
+    else if (url.pathname.startsWith('/search/')) upstreamUrl = SEARCH_TARGET + url.pathname.slice('/search'.length) + url.search
+    else return new Response('Not found', { status: 404, headers: cors })
 
-    const upstream = await fetch(TARGET + url.pathname + url.search, {
+    const upstream = await fetch(upstreamUrl, {
       method: request.method,
       headers: {
         'Authorization': request.headers.get('Authorization') || '',

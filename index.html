@@ -47,6 +47,14 @@
   #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222838;color:var(--text);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw;z-index:9}
   #toast.show{opacity:1}
   .err{color:var(--bad);font-size:13px;margin-top:8px;white-space:pre-wrap}
+  #results{margin-top:6px}
+  .res{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+  .res:last-child{border-bottom:0}
+  .res .info{flex:1;min-width:0}
+  .res .rt{font-size:14px;word-break:break-word}
+  .res .rm{font-size:12px;color:var(--muted);margin-top:3px;display:flex;gap:10px;flex-wrap:wrap}
+  .res .rm .c{color:var(--good);font-weight:600}
+  .res button{padding:8px 12px;font-size:13px;flex:none}
   #player{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:8;display:flex;flex-direction:column;
           padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 12px)}
   #player .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
@@ -81,6 +89,20 @@
       <button class="danger" id="forget">Forget key</button>
     </div>
     <div class="err" id="settingsErr"></div>
+  </section>
+
+  <!-- Search -->
+  <section class="card" id="searchCard">
+    <h2>Search</h2>
+    <div class="row">
+      <input type="text" id="searchQ" placeholder="Search torrents…" autocomplete="off" spellcheck="false" enterkeyhint="search">
+      <button id="searchBtn">Search</button>
+    </div>
+    <div class="row" style="margin-top:8px;gap:14px">
+      <label class="note"><input type="checkbox" id="onlyCached"> Instant only ⚡</label>
+      <button class="ghost hidden" id="clearSearch" style="padding:6px 10px;font-size:12px">Clear results</button>
+    </div>
+    <div id="results"></div>
   </section>
 
   <!-- Add -->
@@ -220,7 +242,8 @@ async function addTorrent({ magnet, file }){
     const r = await api('/torrents/createtorrent', { method: 'POST', body: fd })
     toast(r.detail || 'Added to TorBox')
     refresh(true)
-  } catch (e) { toast('Could not add: ' + e.message) }
+    return true
+  } catch (e) { toast('Could not add: ' + e.message); return false }
   finally { $('#addBtn').disabled = false }
 }
 $('#addBtn').onclick = () => {
@@ -331,6 +354,83 @@ $('#list').addEventListener('click', async e => {
       toast('Asked trackers for more peers')
     }
   } catch (err) { toast(err.message) }
+})
+
+// ---------- Search ----------
+const SEARCH_HOST = 'https://search-api.torbox.app'
+let results = []
+
+function searchBase(){ return store.proxy ? base() + '/search' : SEARCH_HOST }
+
+async function searchTorrents(q){
+  if (!store.key) return showSettings(true)
+  const out = $('#results')
+  out.innerHTML = '<div class="note" style="padding:10px 0">Searching…</div>'
+  $('#searchBtn').disabled = true
+  try {
+    let res
+    try {
+      res = await fetch(`${searchBase()}/torrents/search/${encodeURIComponent(q)}?metadata=false&check_cache=true&check_owned=true`,
+        { headers: { Authorization: 'Bearer ' + store.key } })
+    } catch {
+      throw new Error(store.proxy
+        ? 'Could not reach your proxy for search. Update the Worker code from worker.js in the repo.'
+        : 'Your browser blocked the direct connection to TorBox search. Set up the proxy (see README).')
+    }
+    const data = await res.json().catch(() => null)
+    if (!res.ok || !data || data.success === false) throw new Error((data && (data.detail || data.error)) || `Search error ${res.status}`)
+    const d = data.data
+    const list = Array.isArray(d) ? d : (d && (d.torrents || d.results)) || []
+    results = list.map(r => ({
+      title: r.raw_title || r.title || r.name || r.hash,
+      hash: r.hash || r.info_hash,
+      magnet: r.magnet || (r.hash ? `magnet:?xt=urn:btih:${r.hash}&dn=${encodeURIComponent(r.raw_title || r.title || '')}` : ''),
+      size: r.size || r.total_size || 0,
+      seeders: r.last_known_seeders ?? r.seeders ?? r.seeds ?? 0,
+      cached: !!r.cached,
+      owned: !!r.owned,
+      source: r.tracker || r.indexer || r.source || '',
+      age: r.age || '',
+    })).filter(r => r.magnet)
+      .sort((a, b) => (b.cached - a.cached) || (b.seeders - a.seeders))
+    renderResults()
+  } catch (e) {
+    out.innerHTML = `<div class="err">${esc(e.message)}</div>`
+  } finally { $('#searchBtn').disabled = false }
+}
+
+function renderResults(){
+  const out = $('#results')
+  const shown = $('#onlyCached').checked ? results.filter(r => r.cached) : results
+  $('#clearSearch').classList.toggle('hidden', !results.length)
+  if (!results.length){ out.innerHTML = '<div class="note" style="padding:10px 0">No results.</div>'; return }
+  if (!shown.length){ out.innerHTML = '<div class="note" style="padding:10px 0">No instant results. Untick "Instant only" to see everything.</div>'; return }
+  out.innerHTML = shown.slice(0, 60).map((r, i) => `
+    <div class="res">
+      <div class="info">
+        <div class="rt">${esc(r.title)}</div>
+        <div class="rm">
+          ${r.cached ? '<span class="c">⚡ Instant</span>' : ''}
+          ${r.size ? `<span>${bytes(r.size)}</span>` : ''}
+          <span>▲ ${r.seeders} seeds</span>
+          ${r.source ? `<span>${esc(r.source)}</span>` : ''}
+          ${r.age ? `<span>${esc(r.age)}</span>` : ''}
+        </div>
+      </div>
+      ${r.owned ? '<button class="ghost" disabled>Added</button>' : `<button data-r="${results.indexOf(r)}">Add</button>`}
+    </div>`).join('')
+}
+
+$('#searchBtn').onclick = () => { const q = $('#searchQ').value.trim(); if (q) searchTorrents(q) }
+$('#searchQ').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.target.blur(); $('#searchBtn').click() } })
+$('#onlyCached').onchange = renderResults
+$('#clearSearch').onclick = () => { results = []; $('#results').innerHTML = ''; $('#searchQ').value = ''; $('#clearSearch').classList.add('hidden') }
+$('#results').addEventListener('click', async e => {
+  const b = e.target.closest('[data-r]'); if (!b) return
+  const r = results[+b.dataset.r]
+  b.disabled = true; b.textContent = 'Adding…'
+  if (await addTorrent({ magnet: r.magnet })){ r.owned = true; b.textContent = 'Added' }
+  else { b.disabled = false; b.textContent = 'Add' }
 })
 
 // ---------- Player ----------
