@@ -4,11 +4,14 @@
 //  • Proxies the Torrents.csv search index at /tcsv/*
 //  • /sub?url=… fetches subtitle files for the in-app player (only for the app itself)
 //  • /file?url=… passes a downloaded file (e.g. a PDF/EPUB) through to the in-app reader (only for the app itself)
+//  • /trakt/* talks to Trakt for watch-history sync, adding your Trakt app's keys (only for the app itself)
 //  • /ping answers "ok" so you can check the Worker is running
 //
 // Setup: Cloudflare dashboard → Workers & Pages → your Worker → Edit code → paste this file → Deploy.
 // Optional: Settings → Variables → ALLOWED_ORIGIN = https://<your-username>.github.io
 //           (only needed if you also use the GitHub Pages copy of the app)
+// Optional (Trakt sync): Settings → Variables and Secrets → add TRAKT_CLIENT_ID and TRAKT_CLIENT_SECRET (as Secret)
+//           from your app at https://trakt.tv/oauth/applications
 
 const TARGET = 'https://api.torbox.app'
 const TCSV_TARGET = 'https://torrents-csv.com/service'
@@ -65,6 +68,29 @@ export default {
         const h = new Headers({ 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream', 'Cache-Control': 'no-store' })
         if (r.headers.get('Content-Length')) h.set('Content-Length', r.headers.get('Content-Length'))
         return new Response(r.body, { headers: h })
+      }
+
+      // Trakt: is it set up?
+      if (url.pathname === '/trakt-config') {
+        return Response.json({ configured: !!(env.TRAKT_CLIENT_ID && env.TRAKT_CLIENT_SECRET) })
+      }
+      // Trakt API, with this Worker adding the app keys so the secret never reaches the browser
+      if (url.pathname.startsWith('/trakt/')) {
+        if (!sameOrigin) return new Response('Forbidden', { status: 403 })
+        if (!env.TRAKT_CLIENT_ID || !env.TRAKT_CLIENT_SECRET) return Response.json({ error: 'Trakt is not set up in the Worker' }, { status: 501 })
+        const path = url.pathname.slice('/trakt'.length)
+        let body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.text()
+        if (path.startsWith('/oauth/')) {
+          const j = body ? JSON.parse(body) : {}
+          j.client_id = env.TRAKT_CLIENT_ID
+          if (path !== '/oauth/device/code') j.client_secret = env.TRAKT_CLIENT_SECRET
+          if (path === '/oauth/token') j.redirect_uri = j.redirect_uri || 'urn:ietf:wg:oauth:2.0:oob'
+          body = JSON.stringify(j)
+        }
+        const h = { 'Content-Type': 'application/json', 'trakt-api-version': '2', 'trakt-api-key': env.TRAKT_CLIENT_ID, 'User-Agent': 'Tor-Client/1.0' }
+        if (request.headers.get('Authorization')) h['Authorization'] = request.headers.get('Authorization')
+        const r = await fetch('https://api.trakt.tv' + path + url.search, { method: request.method, headers: h, body })
+        return new Response(r.body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/json' } })
       }
 
       // The app and its files, straight from the GitHub repo

@@ -98,6 +98,25 @@
   #rBar button{padding:9px 11px;flex:none}
   #rBar select{flex:1;min-width:0;padding:9px 8px;border-radius:8px;border:1px solid var(--line);background:#0c0e12;color:var(--text);font-size:13px}
   #rInfo{font-size:12px;color:var(--muted);text-align:center;margin-top:6px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:12px;margin:12px 0}
+  .tile{cursor:pointer;min-width:0}
+  .tile .art{position:relative;aspect-ratio:2/3;border-radius:10px;overflow:hidden;background:linear-gradient(160deg,#2a3350,#151925);border:1px solid var(--line)}
+  .tile .art img{width:100%;height:100%;object-fit:cover;display:block}
+  .tile .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:10px;text-align:center;font-weight:700;font-size:13px;color:#c9d3ea;line-height:1.25}
+  .tile .tb{position:absolute;left:6px;top:6px;right:6px;display:flex;gap:4px;flex-wrap:wrap}
+  .tile .tb span{font-size:10px;font-weight:700;padding:2px 6px;border-radius:99px;background:rgba(0,0,0,.72);color:#fff}
+  .tile .tb .g{color:#7ee2a8} .tile .tb .b{color:#9cbcff}
+  .tile .pb{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(0,0,0,.6)}
+  .tile .pb i{display:block;height:100%;background:var(--accent)}
+  .tile .pb.w i{background:var(--good)}
+  .tile .nm{font-size:12px;font-weight:600;margin-top:6px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .tile .yr{font-size:11px;color:var(--muted)}
+  #detail{position:fixed;inset:0;background:#07080b;z-index:7;overflow:auto;-webkit-overflow-scrolling:touch;
+          padding:calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 20px)}
+  #detail .dhead{display:flex;gap:14px;align-items:flex-end;margin:6px 0 4px}
+  #detail .dposter{width:110px;flex:none;aspect-ratio:2/3;border-radius:10px;overflow:hidden;background:linear-gradient(160deg,#2a3350,#151925)}
+  #detail .dposter img{width:100%;height:100%;object-fit:cover}
+  #detail h3{margin:0 0 4px;font-size:19px;line-height:1.25}
 </style>
 </head>
 <body>
@@ -118,6 +137,16 @@
     <input type="password" id="apiKey" placeholder="Your TorBox API key" autocomplete="off" autocapitalize="off" spellcheck="false">
     <label class="f" for="proxy">API proxy URL (only if direct connection fails)</label>
     <input type="url" id="proxy" placeholder="https://torbox-proxy.yourname.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div id="traktBox" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+      <div class="row" style="justify-content:space-between">
+        <div><b style="font-size:14px">Trakt</b> <span class="note" id="traktStatus">Checking…</span></div>
+        <div class="row" style="gap:6px">
+          <button class="ghost hidden" id="traktConnect" style="padding:7px 10px;font-size:13px">Connect</button>
+          <button class="danger hidden" id="traktDisconnect" style="padding:7px 10px;font-size:13px">Disconnect</button>
+        </div>
+      </div>
+      <div class="note" id="traktCode" style="margin-top:8px"></div>
+    </div>
     <label class="f" for="sitesText">Web search sites (optional). One per line: <code>Name | https://site/search?q=%s</code></label>
     <textarea id="sitesText" rows="3" style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#0c0e12;color:var(--text);font-size:14px;font-family:ui-monospace,Menlo,monospace" autocapitalize="off" spellcheck="false"></textarea>
     <div class="row" style="margin-top:12px">
@@ -136,8 +165,20 @@
       <input type="text" id="searchQ" placeholder="Search torrents…" autocomplete="off" spellcheck="false" enterkeyhint="search">
       <button id="searchBtn">Search</button>
     </div>
+    <div class="row" id="searchFilters" style="margin-top:8px;gap:6px">
+      <select class="sort" id="fQuality" aria-label="Quality">
+        <option value="">Any quality</option><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option><option value="sd">SD</option>
+      </select>
+      <select class="sort" id="fSize" aria-label="Maximum size">
+        <option value="">Any size</option><option value="1">Under 1 GB</option><option value="3">Under 3 GB</option><option value="8">Under 8 GB</option><option value="20">Under 20 GB</option>
+      </select>
+      <select class="sort" id="fSort" aria-label="Sort results">
+        <option value="best">Best match</option><option value="seeds">Most seeds</option><option value="small">Smallest</option><option value="big">Largest</option><option value="new">Newest</option>
+      </select>
+    </div>
     <div class="row" style="margin-top:8px;gap:14px">
       <label class="note"><input type="checkbox" id="onlyCached"> Instant only ⚡</label>
+      <label class="note"><input type="checkbox" id="hideDead" checked> Hide dead (0 seeds)</label>
       <button class="ghost hidden" id="clearSearch" style="padding:6px 10px;font-size:12px">Clear results</button>
     </div>
     <div id="results"></div>
@@ -151,12 +192,12 @@
   <section class="card" id="addCard">
     <h2>Add torrent</h2>
     <div class="row">
-      <input type="text" id="magnet" placeholder="Paste magnet link or info hash" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <input type="text" id="magnet" placeholder="Paste magnet, file-host link or NZB link" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button id="addBtn">Add</button>
     </div>
     <div class="row" style="margin-top:8px">
       <button class="ghost" id="pasteBtn">Paste &amp; add</button>
-      <label class="btn ghost">Upload .torrent file<input type="file" id="torrentFile" accept=".torrent,application/x-bittorrent" hidden></label>
+      <label class="btn ghost">Upload .torrent / .nzb<input type="file" id="torrentFile" accept=".torrent,.nzb,application/x-bittorrent,application/x-nzb" hidden></label>
     </div>
   </section>
 
@@ -164,7 +205,7 @@
     <div class="row">
       <input type="text" id="filterQ" placeholder="Filter your torrents…" autocomplete="off" spellcheck="false" enterkeyhint="search">
     </div>
-    <div class="row" style="margin-top:8px;justify-content:space-between">
+    <div class="row" style="margin-top:8px;justify-content:space-between;gap:6px">
       <div class="tabs" id="tabs">
         <button data-tab="all">All</button><button data-tab="active">Downloading</button><button data-tab="ready">Ready</button>
       </div>
@@ -173,6 +214,9 @@
           <option value="new">Newest</option><option value="old">Oldest</option>
           <option value="name">Name</option><option value="size">Size</option>
         </select>
+        <div class="tabs" id="viewToggle" aria-label="View">
+          <button data-view="grid" title="Posters">▦</button><button data-view="list" title="List">☰</button>
+        </div>
         <button class="ghost" id="refreshBtn" style="padding:7px 10px;font-size:12px">↻</button>
       </div>
     </div>
@@ -191,6 +235,10 @@
     <select id="epSel" aria-label="Episode"></select>
     <button class="ghost" id="nextEp" aria-label="Next episode">Next ›</button>
   </div>
+  <div id="streamOpts" class="hidden" style="display:flex;gap:8px;margin-top:8px">
+    <select id="audioSel" aria-label="Audio track" style="flex:1;min-width:0;padding:9px 8px;border-radius:8px;border:1px solid var(--line);background:#0c0e12;color:var(--text);font-size:13px"></select>
+    <select id="subSel" aria-label="Subtitles" style="flex:1;min-width:0;padding:9px 8px;border-radius:8px;border:1px solid var(--line);background:#0c0e12;color:var(--text);font-size:13px"></select>
+  </div>
   <div class="note" id="playInfo" style="text-align:center;margin-top:8px"></div>
   <div class="note" id="castStatus" style="text-align:center;margin-top:4px"></div>
   <div class="ext">
@@ -200,6 +248,17 @@
     <a class="btn ghost" id="openVlc">Open in VLC</a>
     <a class="btn ghost" id="openInfuse">Open in Infuse</a>
   </div>
+</div>
+<div id="detail" class="hidden">
+  <div class="row" style="justify-content:space-between">
+    <button class="ghost" id="detailClose">‹ Library</button>
+    <a class="btn ghost hidden" id="detailImdb" target="_blank" rel="noopener" style="padding:8px 10px;font-size:12px">IMDb ↗</a>
+  </div>
+  <div class="dhead">
+    <div class="dposter" id="dPoster"></div>
+    <div style="min-width:0"><h3 id="dTitle"></h3><div class="sub" id="dSub"></div></div>
+  </div>
+  <div id="detailBody"></div>
 </div>
 <div id="reader" class="hidden">
   <div class="top">
@@ -227,7 +286,7 @@ window.__onGCastApiAvailable = ok => { window.__castOk = ok; if (ok && window.in
 // ---------- Auto-update ----------
 // Bump APP_VERSION with every release. On open (and when returning to the tab) the app
 // fetches a fresh copy of itself, and reloads if the version changed.
-const APP_VERSION = '12'
+const APP_VERSION = '13'
 async function checkForUpdate(){
   try {
     const res = await fetch(location.pathname, { cache: 'reload' })  // also refreshes Safari's saved copy
@@ -325,6 +384,7 @@ async function api(path, { method = 'GET', body, json } = {}){
 // ---------- Settings ----------
 function showSettings(show){
   $('#settings').classList.toggle('hidden', !show)
+  if (show) setTimeout(traktStatusUI, 0)
   if (SELF_HOSTED){ $('#proxy').classList.add('hidden'); $('label[for=proxy]').classList.add('hidden') }
   $('#apiKey').value = store.key
   $('#proxy').value = store.proxy
@@ -403,28 +463,45 @@ function normalizeInput(v){
   if (/^[a-f0-9]{40}$/i.test(v) || /^[a-z2-7]{32}$/i.test(v)) return 'magnet:?xt=urn:btih:' + v
   return v
 }
-async function addTorrent({ magnet, file }){
-  if (!store.key) return showSettings(true)
+// What kind of thing was pasted? magnet/hash → torrent, .nzb link → Usenet, any other web link → file-host download
+function detectKind(v){
+  if (v.startsWith('magnet:')) return 'torrent'
+  if (/^https?:\/\//i.test(v)) return /\.nzb(\?|#|$)|[?&](t=get|nzb)|\/getnzb\//i.test(v) ? 'usenet' : 'webdl'
+  return null
+}
+const KIND_LABEL = { torrent: 'Torrent', webdl: 'Link', usenet: 'Usenet' }
+async function addItem({ magnet, file, link, kind }){
+  if (!store.key){ showSettings(true); return false }
   const fd = new FormData()
-  if (magnet) fd.append('magnet', magnet)
-  if (file) fd.append('file', file, file.name)
+  let path
+  if (magnet){ fd.append('magnet', magnet); path = '/torrents/createtorrent' }
+  else if (file && /\.nzb$/i.test(file.name)){ fd.append('file', file, file.name); path = '/usenet/createusenetdownload' }
+  else if (file){ fd.append('file', file, file.name); path = '/torrents/createtorrent' }
+  else if (link && (kind || detectKind(link)) === 'usenet'){ fd.append('link', link); path = '/usenet/createusenetdownload' }
+  else if (link){ fd.append('link', link); path = '/webdl/createwebdownload' }
+  else return false
   $('#addBtn').disabled = true
   try {
-    const r = await api('/torrents/createtorrent', { method: 'POST', body: fd })
+    const r = await api(path, { method: 'POST', body: fd })
     toast(r.detail || 'Added to TorBox')
     refresh(true)
     return true
   } catch (e) { toast('Could not add: ' + e.message); return false }
   finally { $('#addBtn').disabled = false }
 }
+function addTorrent(o){ return addItem(o) }
+function addFromText(v){
+  v = normalizeInput(v || '')
+  const k = detectKind(v)
+  if (!k){ toast('Paste a magnet link, info hash, file-host link or NZB link'); return false }
+  return k === 'torrent' ? addItem({ magnet: v }) : addItem({ link: v, kind: k })
+}
 $('#addBtn').onclick = () => {
-  const v = normalizeInput($('#magnet').value)
-  if (!v) return
-  if (!v.startsWith('magnet:')) return toast('That doesn\'t look like a magnet link or info hash')
-  addTorrent({ magnet: v }); $('#magnet').value = ''
+  const v = $('#magnet').value.trim(); if (!v) return
+  if (addFromText(v) !== false) $('#magnet').value = ''
 }
 $('#magnet').addEventListener('keydown', e => { if (e.key === 'Enter') $('#addBtn').click() })
-$('#torrentFile').onchange = e => { const f = e.target.files[0]; if (f) addTorrent({ file: f }); e.target.value = '' }
+$('#torrentFile').onchange = e => { const f = e.target.files[0]; if (f) addItem({ file: f }); e.target.value = '' }
 
 // ---------- List ----------
 let torrents = []
@@ -443,17 +520,25 @@ function isReady(t){ return !!(t.download_present || t.download_finished) }
 const view = {
   tab: localStorage.getItem('tb_tab') || 'all',
   sort: localStorage.getItem('tb_sort') || 'new',
+  mode: localStorage.getItem('tb_mode') || 'grid',
   q: '',
   limit: 25,
 }
 function syncViewUI(){
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === view.tab))
+  document.querySelectorAll('#viewToggle button').forEach(b => b.classList.toggle('on', b.dataset.view === view.mode))
   $('#sortSel').value = view.sort
 }
 $('#tabs').onclick = e => {
   const b = e.target.closest('[data-tab]'); if (!b) return
   view.tab = b.dataset.tab; view.limit = 25
   try { localStorage.setItem('tb_tab', view.tab) } catch {}
+  syncViewUI(); render()
+}
+$('#viewToggle').onclick = e => {
+  const b = e.target.closest('[data-view]'); if (!b) return
+  view.mode = b.dataset.view
+  try { localStorage.setItem('tb_mode', view.mode) } catch {}
   syncViewUI(); render()
 }
 $('#sortSel').onchange = e => {
@@ -496,22 +581,7 @@ function fileBadge(t, f){
   return ''
 }
 
-function render(){
-  const list = $('#list')
-  if (!torrents.length){
-    list.innerHTML = '<div class="card empty">No torrents in your TorBox yet. Search or paste a magnet link above.</div>'
-    $('#summary').textContent = ''
-    return
-  }
-  const active = torrents.filter(t => !isReady(t)).length
-  const shown = visibleTorrents()
-  $('#summary').textContent = `${shown.length === torrents.length ? '' : shown.length + ' of '}${torrents.length} torrent${torrents.length === 1 ? '' : 's'}${active ? ` · ${active} downloading` : ''}`
-  if (!shown.length){
-    list.innerHTML = `<div class="card empty">Nothing matches${view.q ? ' "' + esc(view.q) + '"' : ''}${view.tab !== 'all' ? ' in this tab' : ''}.</div>`
-    return
-  }
-  const page = shown.slice(0, view.limit)
-  list.innerHTML = page.map(t => {
+function cardHTML(t){
     const pct = Math.max(0, Math.min(100, (t.progress || 0) * 100))
     const ready = isReady(t)
     const files = sortFiles(t.files || [])
@@ -526,7 +596,7 @@ function render(){
     <div class="card" data-id="${t.id}">
       <div class="head">
         <div class="t-name">${esc(t.name || t.hash)}</div>
-        <span class="status ${stateClass(t)}">${esc(ready ? 'ready' : (t.download_state || 'queued'))}</span>
+        <span class="status ${stateClass(t)}">${t.kind && t.kind !== 'torrent' ? KIND_LABEL[t.kind] + ' · ' : ''}${esc(ready ? 'ready' : (t.download_state || 'queued'))}</span>
       </div>
       <div class="bar ${ready ? 'done' : ''}"><i style="width:${ready ? 100 : pct.toFixed(1)}%"></i></div>
       <div class="stats">
@@ -543,11 +613,11 @@ function render(){
         ${book ? `<button data-a="read" data-f="${book.id}">📖 ${bp && !bp.done ? 'Continue' + (bp.page ? ' p.' + bp.page : bp.t ? ' ' + bp.t + '%' : '') : 'Read'}</button>` : ''}
         ${ready && files.length > 1 ? `<button class="ghost" data-a="zip">Download all (.zip)</button>` : ''}
         ${ready && files.length === 1 ? `<button class="ghost" data-a="dl" data-f="${files[0].id}">Download</button>` : ''}
-        ${!ready ? `<button class="ghost" data-a="reannounce">Find more peers</button>` : ''}
+        ${!ready && t.kind === 'torrent' ? `<button class="ghost" data-a="reannounce">Find more peers</button>` : ''}
         <button class="danger" data-a="delete">Delete</button>
       </div>
       ${files.length > 1 || (files.length === 1 && ready) ? `
-      <details class="files" ${openDetails.has(t.id) ? 'open' : ''}>
+      <details class="files" ${openDetails.has(String(t.id)) ? 'open' : ''}>
         <summary>${eps.length > 1 ? eps.length + ' episodes · ' : ''}${files.length} file${files.length === 1 ? '' : 's'}</summary>
         ${files.map(f => `
           <div class="file">
@@ -558,20 +628,41 @@ function render(){
           </div>`).join('')}
       </details>` : ''}
     </div>`
-  }).join('') + (shown.length > view.limit
+}
+
+function render(){
+  const list = $('#list')
+  if (!torrents.length){
+    list.innerHTML = '<div class="card empty">No torrents in your TorBox yet. Search or paste a magnet link above.</div>'
+    $('#summary').textContent = ''
+    return
+  }
+  const active = torrents.filter(t => !isReady(t)).length
+  const shown = visibleTorrents()
+  $('#summary').textContent = `${shown.length === torrents.length ? '' : shown.length + ' of '}${torrents.length} torrent${torrents.length === 1 ? '' : 's'}${active ? ` · ${active} downloading` : ''}`
+  if (!shown.length){
+    list.innerHTML = `<div class="card empty">Nothing matches${view.q ? ' "' + esc(view.q) + '"' : ''}${view.tab !== 'all' ? ' in this tab' : ''}.</div>`
+    return
+  }
+  const page = shown.slice(0, view.limit)
+  list.innerHTML = (view.mode === 'grid'
+      ? '<div class="grid">' + page.map(posterHTML).join('') + '</div>'
+      : page.map(cardHTML).join('')) + (shown.length > view.limit
     ? `<div class="row" style="justify-content:center;margin:8px 0 20px"><button class="ghost" id="showMore">Show more (${shown.length - view.limit} left)</button></div>` : '')
 }
 
 $('#list').addEventListener('toggle', e => {
   const card = e.target.closest('[data-id]'); if (!card) return
-  const id = +card.dataset.id
+  const id = card.dataset.id
   e.target.open ? openDetails.add(id) : openDetails.delete(id)
 }, true)
 
-$('#list').addEventListener('click', async e => {
+async function onCardAction(e){
   if (e.target.id === 'showMore'){ view.limit += 25; return render() }
   const b = e.target.closest('[data-a]'); if (!b) return
-  const id = +b.closest('[data-id]').dataset.id
+  const item = torrents.find(x => String(x.id) === b.closest('[data-id]').dataset.id)
+  if (!item) return
+  const id = item.id
   const a = b.dataset.a, fileId = b.dataset.f
   try {
     if (a === 'dl' || a === 'zip'){
@@ -585,20 +676,29 @@ $('#list').addEventListener('click', async e => {
       await playFile(id, +fileId)
     } else if (a === 'read'){
       await openBook(id, +fileId)
+    } else if (a === 'details'){
+      openDetail(item)
     } else if (a === 'copy'){
       const url = await getLink(id, fileId, false)
       try { await navigator.clipboard.writeText(url); toast('Link copied. Paste it into VLC or Infuse to stream.') }
       catch { prompt('Copy this link:', url) }
     } else if (a === 'delete'){
-      if (!confirm('Delete this torrent from your TorBox account?')) return
-      await api('/torrents/controltorrent', { method: 'POST', json: { torrent_id: id, operation: 'delete' } })
-      toast('Deleted'); refresh(true)
+      if (!confirm(`Delete "${item.name || 'this download'}" from your TorBox account?`)) return
+      await control(item, 'delete')
+      closeDetail(); toast('Deleted'); refresh(true)
     } else if (a === 'reannounce'){
-      await api('/torrents/controltorrent', { method: 'POST', json: { torrent_id: id, operation: 'reannounce' } })
+      await control(item, 'reannounce')
       toast('Asked trackers for more peers')
     }
   } catch (err) { toast(err.message) }
-})
+}
+$('#list').addEventListener('click', onCardAction)
+
+function control(item, operation){
+  if (item.kind === 'webdl') return api('/webdl/controlwebdownload', { method: 'POST', json: { webdl_id: item.rawId, operation } })
+  if (item.kind === 'usenet') return api('/usenet/controlusenetdownload', { method: 'POST', json: { usenet_id: item.rawId, operation } })
+  return api('/torrents/controltorrent', { method: 'POST', json: { torrent_id: item.rawId ?? item.id, operation } })
+}
 
 // ---------- Search (Torrents.csv + TorBox cache check) ----------
 const TCSV_HOST = 'https://torrents-csv.com/service'
@@ -670,18 +770,30 @@ function age(unix){
 
 function renderResults(){
   const out = $('#results')
-  const shown = ($('#onlyCached').checked ? results.filter(r => r.cached) : results.slice())
-    .sort((a, b) => (b.cached - a.cached) || (b.seeders - a.seeders))
+  const q = $('#fQuality').value, maxGB = +$('#fSize').value, sortBy = $('#fSort').value
+  const shown = results.filter(r =>
+      (!$('#onlyCached').checked || r.cached) &&
+      (!$('#hideDead').checked || r.cached || r.seeders > 0) &&
+      (!q || qualityOf(r.title) === q) &&
+      (!maxGB || (r.size && r.size <= maxGB * 1024 ** 3)))
+    .sort({
+      best:  (a, b) => (b.cached - a.cached) || (b.seeders - a.seeders),
+      seeds: (a, b) => b.seeders - a.seeders,
+      small: (a, b) => (a.size || 9e15) - (b.size || 9e15),
+      big:   (a, b) => (b.size || 0) - (a.size || 0),
+      new:   (a, b) => (b.created || 0) - (a.created || 0),
+    }[sortBy])
   $('#clearSearch').classList.toggle('hidden', !results.length)
   if (!results.length){ out.innerHTML = '<div class="note" style="padding:10px 0">No results. Try fewer words, or search the web below.</div>'; return }
   let html = !shown.length
-    ? '<div class="note" style="padding:10px 0">No instant results. Untick "Instant only" to see everything.</div>'
+    ? '<div class="note" style="padding:10px 0">Nothing matches these filters. Try loosening them.</div>'
     : shown.map(r => `
     <div class="res">
       <div class="info">
         <div class="rt">${esc(r.title)}</div>
         <div class="rm">
           ${r.cached ? '<span class="c">⚡ Instant</span>' : ''}
+          ${qualityOf(r.title) ? `<span><b>${{ 2160: '4K', 1080: '1080p', 720: '720p', sd: 'SD' }[qualityOf(r.title)]}</b></span>` : ''}
           ${r.size ? `<span>${bytes(r.size)}</span>` : ''}
           <span>▲ ${r.seeders} seeds</span>
           ${r.created ? `<span>${age(r.created)}</span>` : ''}
@@ -696,6 +808,18 @@ function renderResults(){
 $('#searchBtn').onclick = () => { const q = $('#searchQ').value.trim(); if (q) searchTorrents(q) }
 $('#searchQ').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.target.blur(); $('#searchBtn').click() } })
 $('#onlyCached').onchange = renderResults
+;['#hideDead', '#fQuality', '#fSize', '#fSort'].forEach(id => $(id).onchange = () => {
+  try { localStorage.setItem('tb_sf', JSON.stringify({ q: $('#fQuality').value, s: $('#fSize').value, o: $('#fSort').value, d: $('#hideDead').checked })) } catch {}
+  if (results.length) renderResults()
+})
+try { const sf = JSON.parse(localStorage.getItem('tb_sf') || 'null'); if (sf){ $('#fQuality').value = sf.q; $('#fSize').value = sf.s; $('#fSort').value = sf.o; $('#hideDead').checked = sf.d } } catch {}
+function qualityOf(title){
+  if (/\b(2160p|4k|uhd)\b/i.test(title)) return '2160'
+  if (/\b1080[pi]\b/i.test(title)) return '1080'
+  if (/\b720p\b/i.test(title)) return '720'
+  if (/\b(480p|576p|dvdrip|sd)\b/i.test(title)) return 'sd'
+  return ''
+}
 $('#clearSearch').onclick = () => { results = []; nextCursor = null; $('#results').innerHTML = ''; $('#searchQ').value = ''; $('#clearSearch').classList.add('hidden') }
 $('#results').addEventListener('click', async e => {
   if (e.target.id === 'moreBtn'){ e.target.disabled = true; e.target.textContent = 'Loading…'; return searchTorrents(lastQuery, true) }
@@ -734,7 +858,7 @@ $('#pasteBtn').onclick = async () => {
     const t = (await navigator.clipboard.readText()).trim()
     if (!t) return toast('Clipboard is empty')
     $('#magnet').value = t
-    if (normalizeInput(t).startsWith('magnet:')) $('#addBtn').click()
+    if (detectKind(normalizeInput(t))) $('#addBtn').click()
   } catch { toast('Allow paste, or long-press the box and tap Paste') }
 }
 renderSites()
@@ -861,6 +985,157 @@ async function attachSubs(el, t, video, token){
   if (added) $('#castStatus').textContent = `${added} subtitle track${added > 1 ? 's' : ''} loaded. Use the captions button to switch.`
 }
 
+// ---------- Posters & titles (Cinemeta: the free catalog Stremio uses) ----------
+const CINEMETA = 'https://v3-cinemeta.strem.io'
+const JUNK = /\b(480p|576p|720p|1080p|2160p|4k|uhd|hdr10?\+?|dv|dolby ?vision|bluray|blu-ray|brrip|bdrip|remux|web[- ]?dl|webrip|web|hdtv|dvdrip|x26[45]|h\.?26[45]|hevc|avc|10bit|8bit|aac|ac3|dts|ddp?5\.?1|atmos|dual[ -]audio|multi|complete|proper|repack|extended|unrated|remastered|internal|subbed|dubbed|batch)\b/i
+function parseName(raw){
+  let n = String(raw || '').split('/').pop()
+  n = n.replace(/\.(mkv|mp4|avi|m4v|mov|wmv|ts|webm|iso|zip|rar|epub|pdf)$/i, '')
+  n = n.replace(/^(\s*[\[(【][^\])】]*[\])】]\s*)+/, '')        // leading [Group] tags
+  n = n.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const se = n.match(/\bS(\d{1,2})\s*E(\d{1,3})\b/i) || n.match(/\b(\d{1,2})x(\d{2,3})\b/)
+  const seasonOnly = n.match(/\bS(\d{1,2})\b(?!\s*E)|\bSeason\s*(\d{1,2})\b/i)
+  const tagMarks = [
+    n.search(/\bS\d{1,2}(\s*E\d{1,3})?\b/i), n.search(/\bSeason\s*\d/i), n.search(/\b\d{1,2}x\d{2,3}\b/),
+    n.search(JUNK), n.search(/\[/), n.search(/\s-\s\d{1,4}\b/),
+  ].filter(i => i > 0)
+  const tagAt = tagMarks.length ? Math.min(...tagMarks) : n.length
+  // The release year is the LAST year-like number before the quality/episode tags (so "Blade Runner 2049 (2017)" → 2017)
+  const years = [...n.matchAll(/\(?\b(19[3-9]\d|20[0-4]\d)\b\)?/g)].filter(m => m.index > 0 && m.index < tagAt)
+  const yr = years[years.length - 1]
+  const cut = Math.min(tagAt, yr ? yr.index : n.length, ...[n.search(/[({]/)].filter(i => i > 0))
+  let title = n.slice(0, cut).replace(/[\s\-–:(]+$/, '').trim()
+  if (!title) title = n.replace(JUNK, '').trim()
+  const year = yr ? yr[1] : ''
+  const series = !!(se || seasonOnly || /\b(complete series|season|episodes?)\b/i.test(n) || /\s-\s\d{2,4}\b/.test(n))
+  return { title, year, series, season: se ? +se[1] : null, episode: se ? +se[2] : null }
+}
+let metaCache = {}
+try { metaCache = JSON.parse(localStorage.getItem('tb_meta') || '{}') } catch {}
+function metaKey(t){ return (t.kind || 'torrent') + ':' + (t.hash || t.name) }
+function metaFor(t){ const m = metaCache[metaKey(t)]; return m && m.imdb ? m : null }
+const metaQueue = [], metaPending = new Map()
+let metaActive = 0, metaRenderTimer
+function ensureMeta(t){
+  const k = metaKey(t), c = metaCache[k]
+  if (c && (c.imdb || Date.now() - c.at < 3 * 864e5)) return Promise.resolve(metaFor(t))
+  if (metaPending.has(k)) return metaPending.get(k)
+  const pr = new Promise(res => { metaQueue.push({ t, k, res }); pumpMeta() })
+  metaPending.set(k, pr)
+  return pr
+}
+async function pumpMeta(){
+  while (metaActive < 3 && metaQueue.length){
+    const job = metaQueue.shift(); metaActive++
+    lookupMeta(job.t).then(m => {
+      metaCache[job.k] = m ? { ...m, at: Date.now() } : { at: Date.now() }
+      try { localStorage.setItem('tb_meta', JSON.stringify(metaCache)) } catch {}
+      job.res(m)
+    }).catch(() => job.res(null)).finally(() => {
+      metaActive--; metaPending.delete(job.k); pumpMeta()
+      clearTimeout(metaRenderTimer); metaRenderTimer = setTimeout(() => { render(); refreshDetail() }, 250)
+    })
+  }
+}
+async function lookupMeta(t){
+  if (!isMediaItem(t)) return null
+  const eps = playableFiles(t)
+  const info = parseName(t.name || (t.files && t.files[0] && t.files[0].name) || '')
+  if (!info.title || info.title.length < 2) return null
+  const types = (info.series || eps.length > 2) ? ['series', 'movie'] : ['movie', 'series']
+  // Try the full title, then simpler versions ("Naruto The Original Series" → "Naruto")
+  const tries = [...new Set([info.title,
+    info.title.replace(/\b(the )?(original|complete|full|entire)( series| collection)?\b|\b(series|collection|trilogy|saga)\b/gi, '').replace(/\s+/g, ' ').trim(),
+    info.title.split(' ').slice(0, 2).join(' ')].filter(x => x && x.length > 1))]
+  for (const q of tries) for (const type of types){
+    try {
+      const r = await fetch(`${CINEMETA}/catalog/${type}/top/search=${encodeURIComponent(q)}.json`)
+      if (!r.ok) continue
+      const metas = (await r.json()).metas || []
+      if (!metas.length) continue
+      const norm = x => x.toLowerCase().replace(/[^a-z0-9]+/g, '')
+      const want = norm(q)
+      const scored = metas.slice(0, 10).map((m, i) => {
+        let sc = 10 - i
+        if (norm(m.name || '') === want) sc += 20
+        else if (norm(m.name || '').startsWith(want) || want.startsWith(norm(m.name || ''))) sc += 8
+        if (info.year && String(m.releaseInfo || '').startsWith(info.year)) sc += 15
+        return { m, sc }
+      }).sort((a, b) => b.sc - a.sc)
+      const m = scored[0].m
+      if (!m.id || !/^tt\d+/.test(m.id)) continue
+      return { imdb: m.id, type, name: m.name, year: String(m.releaseInfo || '').slice(0, 9), poster: m.poster || '' }
+    } catch {}
+  }
+  return null
+}
+function isMediaItem(t){ return (t.files || []).some(f => ['video', 'external'].includes(mediaKind(f.name))) || /\b(S\d{1,2}|1080p|720p|2160p|x26[45]|hevc|bluray|web-?dl)\b/i.test(t.name || '') }
+function posterUrl(m, size){ return m && m.poster ? m.poster.replace('/poster/small/', `/poster/${size || 'medium'}/`) : '' }
+
+function posterHTML(t){
+  const m = metaFor(t)
+  if (!m && isMediaItem(t)) ensureMeta(t)
+  const ready = isReady(t)
+  const pct = Math.max(0, Math.min(100, (t.progress || 0) * 100))
+  const eps = playableFiles(t)
+  const watched = eps.length ? eps.filter(f => progressOf(t.id, f.id)?.done).length : 0
+  const book = !eps.length && pickBook(t)
+  const bp = book && progressOf(t.id, book.id)
+  const badges = []
+  if (!ready) badges.push(`<span class="b">${pct.toFixed(0)}%</span>`)
+  if (t.kind && t.kind !== 'torrent') badges.push(`<span>${KIND_LABEL[t.kind]}</span>`)
+  if (eps.length > 1) badges.push(`<span class="${watched === eps.length ? 'g' : ''}">${watched}/${eps.length}</span>`)
+  else if (eps.length === 1 && progressOf(t.id, eps[0].id)?.done) badges.push('<span class="g">✓</span>')
+  if (book) badges.push(`<span class="${bp?.done ? 'g' : ''}">📖${bp && !bp.done ? ' ' + (bp.page ? 'p.' + bp.page : bp.t + '%') : bp?.done ? ' ✓' : ''}</span>`)
+  const watchPct = eps.length === 1 ? (() => { const p = progressOf(t.id, eps[0].id); return p && !p.done && p.d ? 100 * p.t / p.d : 0 })() : 0
+  const title = m ? m.name : (parseName(t.name).title || t.name)
+  return `<div class="tile" data-id="${esc(t.id)}" data-a="details">
+    <div class="art">
+      ${m && m.poster ? `<img loading="lazy" alt="" src="${esc(posterUrl(m))}" onerror="this.remove()">` : ''}
+      ${m && m.poster ? '' : `<div class="ph">${esc(title)}</div>`}
+      <div class="tb">${badges.join('')}</div>
+      ${!ready ? `<div class="pb"><i style="width:${pct}%"></i></div>` : watchPct ? `<div class="pb w"><i style="width:${watchPct}%"></i></div>` : ''}
+    </div>
+    <div class="nm">${esc(title)}</div>
+    <div class="yr">${esc(m && m.year ? m.year : bytes(t.size))}</div>
+  </div>`
+}
+
+// ---------- Details sheet (tap a poster) ----------
+let detailId = null
+function openDetail(t){
+  detailId = String(t.id)
+  $('#detail').classList.remove('hidden'); document.body.style.overflow = 'hidden'
+  $('#detail').scrollTop = 0
+  refreshDetail()
+  if (!metaFor(t) && isMediaItem(t)) ensureMeta(t)
+}
+function refreshDetail(){
+  if (!detailId) return
+  const t = torrents.find(x => String(x.id) === detailId)
+  if (!t){ closeDetail(); return }
+  const m = metaFor(t)
+  $('#dPoster').innerHTML = m && m.poster ? `<img alt="" src="${esc(posterUrl(m, 'medium'))}">` : ''
+  $('#dTitle').textContent = m ? m.name : (parseName(t.name).title || t.name)
+  $('#dSub').textContent = [m && m.year, m && (m.type === 'series' ? 'Series' : 'Movie'), bytes(t.size), t.kind !== 'torrent' ? KIND_LABEL[t.kind] : ''].filter(Boolean).join(' · ')
+  const imdb = $('#detailImdb')
+  imdb.classList.toggle('hidden', !m)
+  if (m) imdb.href = 'https://www.imdb.com/title/' + m.imdb + '/'
+  openDetails.add(detailId)
+  $('#detailBody').innerHTML = cardHTML(t)
+}
+function closeDetail(){
+  detailId = null
+  $('#detail').classList.add('hidden')
+  if ($('#player').classList.contains('hidden') && $('#reader').classList.contains('hidden')) document.body.style.overflow = ''
+}
+$('#detailClose').onclick = closeDetail
+$('#detailBody').addEventListener('click', onCardAction)
+$('#detailBody').addEventListener('toggle', e => {
+  const card = e.target.closest('[data-id]'); if (!card) return
+  e.target.open ? openDetails.add(card.dataset.id) : openDetails.delete(card.dataset.id)
+}, true)
+
 // ---------- Player ----------
 let current = null  // { tid, fid, title, name, url }
 let playToken = 0, saveTimer = 0
@@ -901,66 +1176,163 @@ async function playFile(tid, fid){
   const kind = mediaKind(f.name)
   const p = progressOf(tid, fid)
   const mark = $('#markBtn')
-  mark.classList.toggle('hidden', kind !== 'external')
+  mark.classList.add('hidden')
   mark.textContent = p?.done ? '✓ Watched' : 'Mark watched'
+  $('#streamOpts').classList.add('hidden')
 
   if (kind === 'video' || kind === 'audio'){
-    const el = document.createElement(kind)
-    el.controls = true; el.autoplay = true; el.preload = 'metadata'
-    el.setAttribute('playsinline', ''); el.setAttribute('x-webkit-airplay', 'allow')
-    el.src = url
-    el.onerror = () => {
-      if (token !== playToken) return
-      stage.innerHTML = '<div class="msg">This browser can\'t play this file\'s format.<br>Try casting, or VLC/Infuse below.</div>'
-      $('#airplayBtn').classList.add('hidden'); mark.classList.remove('hidden')
-    }
-    // Resume where you left off
-    el.addEventListener('loadedmetadata', () => {
-      if (p && !p.done && p.t > 15 && (!el.duration || p.t < el.duration - 20)){
-        el.currentTime = p.t
-        $('#playInfo').innerHTML = `Resumed at ${clock(p.t)} · <a href="#" id="startOver" style="color:var(--accent)">Start over</a>`
-        $('#startOver').onclick = ev => { ev.preventDefault(); el.currentTime = 0; $('#playInfo').textContent = '' }
-      }
-    }, { once: true })
-    // Save progress every few seconds, and when paused
-    el.addEventListener('timeupdate', () => {
-      if (Date.now() - saveTimer < 5000) return
-      saveTimer = Date.now()
-      if (el.duration) saveProgress(tid, fid, el.currentTime, el.duration, el.currentTime / el.duration > 0.92)
-    })
-    el.addEventListener('pause', () => saveCurrent())
-    // Next episode
-    el.addEventListener('ended', () => {
-      saveProgress(tid, fid, 0, el.duration, true)
-      const n = eps[idx + 1]
-      if (idx > -1 && n){
-        let left = 5
-        $('#playInfo').innerHTML = `Next: ${esc(shortEp(n, eps))} in <b id="cd">${left}</b>s · <a href="#" id="cancelNext" style="color:var(--accent)">Cancel</a>`
-        const timer = setInterval(() => {
-          if (token !== playToken) return clearInterval(timer)
-          if (--left <= 0){ clearInterval(timer); playFile(tid, n.id) }
-          else { const c = $('#cd'); if (c) c.textContent = left }
-        }, 1000)
-        $('#cancelNext').onclick = ev => { ev.preventDefault(); clearInterval(timer); $('#playInfo').textContent = '' }
-      } else render()
-    })
-    // AirPlay (Safari on iPhone, iPad, Mac)
-    if (window.WebKitPlaybackTargetAvailabilityEvent){
-      el.addEventListener('webkitplaybacktargetavailabilitychanged', e => {
-        $('#airplayBtn').classList.toggle('hidden', e.availability !== 'available')
-      })
-      el.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
-        $('#castStatus').textContent = el.webkitCurrentPlaybackTargetIsWireless ? 'Playing on AirPlay device' : ''
-      })
-    }
-    stage.innerHTML = ''
-    stage.appendChild(el)
-    if (kind === 'video') attachSubs(el, t, f, token)
+    mountMedia(kind, url, { t, f, tid, fid, eps, idx, p, token, onFail: kind === 'video' ? () => startStream(t, f, token, 'This format can\'t play directly, so TorBox is converting it…') : null })
   } else {
-    stage.innerHTML = `<div class="msg">.${esc(ext(f.name))} files don't play in the browser on iPhone.<br>Open it in VLC or Infuse below (both free on the App Store). VLC can also send it to a Chromecast.${
-      eps.length > 1 ? '<br><br>When you\'re done, tap <b>Mark watched</b> so the app knows where you are in the series.' : ''}</div>`
+    // MKV, AVI, HEVC… → ask TorBox for a stream iPhone can play
+    startStream(t, f, token)
   }
   updateCastBtn()
+}
+
+// Create the <video>/<audio> element with resume, progress saving, next-episode and AirPlay
+function mountMedia(kind, src, o){
+  const { t, f, tid, fid, eps, idx, p, token, onFail } = o
+  const stage = $('#playerStage'), mark = $('#markBtn')
+  const el = document.createElement(kind)
+  el.controls = true; el.autoplay = true; el.preload = 'metadata'
+  el.setAttribute('playsinline', ''); el.setAttribute('x-webkit-airplay', 'allow')
+  let failed = false
+  const fail = () => {
+    if (failed || token !== playToken) return; failed = true
+    if (onFail) return onFail()
+    stage.innerHTML = '<div class="msg">This can\'t play here.<br>Try VLC or Infuse below.</div>'
+    $('#airplayBtn').classList.add('hidden'); mark.classList.remove('hidden')
+  }
+  el.onerror = fail
+  // Resume where you left off (or keep the position when switching audio/subtitles)
+  el.addEventListener('loadedmetadata', () => {
+    if (o.seekTo){ el.currentTime = o.seekTo; return }
+    if (p && !p.done && p.t > 15 && (!el.duration || p.t < el.duration - 20)){
+      el.currentTime = p.t
+      $('#playInfo').innerHTML = `Resumed at ${clock(p.t)} · <a href="#" id="startOver" style="color:var(--accent)">Start over</a>`
+      $('#startOver').onclick = ev => { ev.preventDefault(); el.currentTime = 0; $('#playInfo').textContent = '' }
+    }
+  }, { once: true })
+  el.addEventListener('timeupdate', () => {
+    if (Date.now() - saveTimer < 5000) return
+    saveTimer = Date.now()
+    if (el.duration && isFinite(el.duration)) saveProgress(tid, fid, el.currentTime, el.duration, el.currentTime / el.duration > 0.92)
+  })
+  el.addEventListener('play', () => traktScrobble('start', el))
+  el.addEventListener('pause', () => { saveCurrent(); if (!el.ended) traktScrobble('pause', el) })
+  el.addEventListener('ended', () => {
+    saveProgress(tid, fid, 0, el.duration, true)
+    traktScrobble('stop', el, 100)
+    const n = eps[idx + 1]
+    if (idx > -1 && n){
+      let left = 5
+      $('#playInfo').innerHTML = `Next: ${esc(shortEp(n, eps))} in <b id="cd">${left}</b>s · <a href="#" id="cancelNext" style="color:var(--accent)">Cancel</a>`
+      const timer = setInterval(() => {
+        if (token !== playToken) return clearInterval(timer)
+        if (--left <= 0){ clearInterval(timer); playFile(tid, n.id) }
+        else { const c = $('#cd'); if (c) c.textContent = left }
+      }, 1000)
+      $('#cancelNext').onclick = ev => { ev.preventDefault(); clearInterval(timer); $('#playInfo').textContent = '' }
+    } else render()
+  })
+  if (window.WebKitPlaybackTargetAvailabilityEvent){
+    el.addEventListener('webkitplaybacktargetavailabilitychanged', e => {
+      $('#airplayBtn').classList.toggle('hidden', e.availability !== 'available')
+    })
+    el.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+      $('#castStatus').textContent = el.webkitCurrentPlaybackTargetIsWireless ? 'Playing on AirPlay device' : ''
+    })
+  }
+  const old = stage.querySelector('video,audio')
+  if (old){ old.pause(); old.removeAttribute('src'); old.load() }
+  if (destroyHls) { destroyHls(); destroyHls = null }
+  stage.innerHTML = ''
+  if (o.hls) attachHls(el, src, fail); else el.src = src
+  stage.appendChild(el)
+  if (kind === 'video' && !o.hls && !o.noSubs) attachSubs(el, t, f, token)
+  return el
+}
+
+// ---------- TorBox streaming (converts MKV/HEVC/etc. to HLS that iPhone plays) ----------
+const HLS_JS = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js'
+let destroyHls = null
+function nativeHls(){ return !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl') }
+async function attachHls(el, src, fail){
+  if (nativeHls()){ el.src = src; return }
+  try {
+    await loadScript(HLS_JS)
+    if (!window.Hls || !Hls.isSupported()) return fail()
+    const h = new Hls(); h.loadSource(src); h.attachMedia(el)
+    h.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) fail() })
+    destroyHls = () => h.destroy()
+  } catch { fail() }
+}
+function trackLabel(x, i, kind){
+  if (!x || typeof x !== 'object') return `${kind} ${i + 1}`
+  const lang = x.language_name || x.languageName || x.language || x.lang || ''
+  const title = x.title || x.name || x.label || ''
+  const extra = [x.codec || x.codec_name, x.channels ? x.channels + 'ch' : ''].filter(Boolean).join(' ')
+  const main = title && (lang.length <= 3 || title.toLowerCase().includes(lang.toLowerCase())) ? title : [lang, title && title !== lang ? title : ''].filter(Boolean).join(' ')
+  return [main, extra ? '(' + extra + ')' : ''].filter(Boolean).join(' ') || `${kind} ${i + 1}`
+}
+async function startStream(t, f, token, note){
+  const stage = $('#playerStage')
+  stage.innerHTML = `<div class="msg">${esc(note || 'Getting a stream from TorBox…')}</div>`
+  const eps = playableFiles(t), idx = eps.findIndex(x => x.id === f.id)
+  const p = progressOf(t.id, f.id)
+  try {
+    const q = new URLSearchParams({ id: t.rawId ?? t.id, file_id: f.id, type: t.kind === 'webdl' ? 'webdownload' : (t.kind || 'torrent') })
+    const r = await api('/stream/createstream?' + q)
+    if (token !== playToken) return
+    const d = r.data || {}
+    if (!d.hls_url) throw new Error('TorBox did not return a stream')
+    current.url = d.hls_url; current.mime = 'application/x-mpegurl'
+    current.stream = { presigned: d.presigned_token, token: d.user_token || store.key, audio: d.audio_index ?? 0, sub: d.subtitle_index ?? null }
+    if (d.is_transcoding || d.needs_transcoding) $('#castStatus').textContent = 'TorBox is converting this file for your device. Seeking ahead may take a moment.'
+    mountMedia('video', d.hls_url, { t, f, tid: t.id, fid: f.id, eps, idx, p, token, hls: true })
+    buildStreamOptions(d.metadata || {})
+  } catch (e) {
+    if (token !== playToken) return
+    stage.innerHTML = `<div class="msg">Couldn't stream this in the app (${esc(e.message)}).<br>Open it in VLC or Infuse below (both free on the App Store).${
+      eps.length > 1 ? '<br><br>When you\'re done, tap <b>Mark watched</b> so the app knows where you are in the series.' : ''}</div>`
+    $('#markBtn').classList.remove('hidden')
+  }
+}
+// Audio-language and subtitle pickers for streamed files
+function buildStreamOptions(meta){
+  const box = $('#streamOpts')
+  const audios = Array.isArray(meta.audios) ? meta.audios : []
+  const subs = Array.isArray(meta.subtitles) ? meta.subtitles : []
+  if (audios.length < 2 && !subs.length){ box.classList.add('hidden'); return }
+  box.classList.remove('hidden')
+  $('#audioSel').classList.toggle('hidden', audios.length < 2)
+  $('#audioSel').innerHTML = audios.map((a, i) => `<option value="${i}" ${i === current.stream.audio ? 'selected' : ''}>🔊 ${esc(trackLabel(a, i, 'Audio'))}</option>`).join('')
+  $('#subSel').classList.toggle('hidden', !subs.length)
+  $('#subSel').innerHTML = `<option value="">💬 Subtitles off</option>` +
+    subs.map((x, i) => `<option value="${i}" ${String(i) === String(current.stream.sub) ? 'selected' : ''}>💬 ${esc(trackLabel(x, i, 'Subtitles'))}</option>`).join('')
+}
+async function switchStreamTracks(){
+  if (!current || !current.stream) return
+  const el = $('#playerStage video'); const at = el ? el.currentTime : 0
+  const audio = +$('#audioSel').value || 0
+  const sub = $('#subSel').value === '' ? 'null' : $('#subSel').value
+  const token = playToken
+  $('#castStatus').textContent = 'Switching tracks…'
+  try {
+    const q = new URLSearchParams({ token: current.stream.token, presigned_token: current.stream.presigned,
+      chosen_audio_index: audio, chosen_subtitle_index: sub })
+    const r = await api('/stream/getstreamdata?' + q)
+    if (token !== playToken) return
+    const d = r.data || {}
+    if (!d.hls_url) throw new Error('no stream')
+    current.url = d.hls_url
+    current.stream.presigned = d.presigned_token || current.stream.presigned
+    current.stream.audio = audio; current.stream.sub = sub
+    const t = torrents.find(x => x.id === current.tid), f = t && (t.files || []).find(x => x.id === current.fid)
+    const eps = playableFiles(t), idx = eps.findIndex(x => x.id === f.id)
+    mountMedia('video', d.hls_url, { t, f, tid: t.id, fid: f.id, eps, idx, p: null, token, hls: true, seekTo: at })
+    $('#castStatus').textContent = sub !== 'null' ? 'Subtitles are added by TorBox, so switching may take a moment.' : ''
+  } catch (e) { $('#castStatus').textContent = 'Could not switch tracks: ' + e.message }
 }
 
 function saveCurrent(){
@@ -969,6 +1341,9 @@ function saveCurrent(){
 }
 function closePlayer(){
   saveCurrent()
+  const m0 = $('#playerStage').querySelector('video,audio')
+  if (m0 && current && !m0.ended && m0.currentTime > 0) traktScrobble('stop', m0)
+  if (destroyHls){ destroyHls(); destroyHls = null }
   playToken++
   const m = $('#playerStage').querySelector('video,audio')
   if (m){
@@ -977,9 +1352,9 @@ function closePlayer(){
   }
   $('#playerStage').innerHTML = ''
   $('#player').classList.add('hidden')
-  document.body.style.overflow = ''
+  if (!detailId) document.body.style.overflow = ''
   current = null
-  render()
+  render(); refreshDetail()
 }
 function stepEp(dir){
   if (!current) return
@@ -989,6 +1364,8 @@ function stepEp(dir){
   const n = eps[i + dir]
   if (n) playFile(current.tid, n.id)
 }
+$('#audioSel').onchange = switchStreamTracks
+$('#subSel').onchange = switchStreamTracks
 $('#prevEp').onclick = () => stepEp(-1)
 $('#nextEp').onclick = () => stepEp(1)
 $('#epSel').onchange = e => { if (current) playFile(current.tid, +e.target.value) }
@@ -997,7 +1374,10 @@ $('#markBtn').onclick = () => {
   const p = progressOf(current.tid, current.fid)
   if (p?.done){ delete progress[current.tid + ':' + current.fid]; try { localStorage.setItem('tb_prog', JSON.stringify(progress)) } catch {} }
   else saveProgress(current.tid, current.fid, 0, 0, true)
-  $('#markBtn').textContent = progressOf(current.tid, current.fid)?.done ? '✓ Watched' : 'Mark watched'
+  const nowDone = !!progressOf(current.tid, current.fid)?.done
+  $('#markBtn').textContent = nowDone ? '✓ Watched' : 'Mark watched'
+  const t = torrents.find(x => x.id === current.tid), f = t && (t.files || []).find(x => x.id === current.fid)
+  if (t && f) traktHistory(t, f, nowDone)
 }
 window.addEventListener('pagehide', saveCurrent)
 $('#airplayBtn').onclick = () => {
@@ -1252,11 +1632,115 @@ function closeReader(silent){
   readToken++
   $('#rStage').innerHTML = ''
   $('#reader').classList.add('hidden')
-  document.body.style.overflow = ''
-  render()
+  if (!detailId) document.body.style.overflow = ''
+  render(); refreshDetail()
 }
 $('#rClose').onclick = () => closeReader()
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#reader').classList.contains('hidden')) closeReader() })
+
+// ---------- Trakt sync ----------
+let trakt = {}
+try { trakt = JSON.parse(localStorage.getItem('tb_trakt') || '{}') } catch {}
+function saveTrakt(){ try { localStorage.setItem('tb_trakt', JSON.stringify(trakt)) } catch {} }
+const traktOn = () => !!trakt.access
+let traktConfigured = null
+async function traktStatusUI(){
+  const st = $('#traktStatus'), c = $('#traktConnect'), d = $('#traktDisconnect')
+  if (!(SELF_HOSTED || store.proxy)){ st.textContent = 'needs the Cloudflare Worker'; c.classList.add('hidden'); d.classList.add('hidden'); return }
+  if (traktConfigured === null){
+    try { traktConfigured = (await (await fetch(base() + '/trakt-config')).json()).configured } catch { traktConfigured = false }
+  }
+  if (!traktConfigured){ st.textContent = 'not set up yet (see README)'; c.classList.add('hidden'); d.classList.toggle('hidden', !traktOn()); return }
+  st.textContent = traktOn() ? `connected${trakt.user ? ' as ' + trakt.user : ''} ✓` : 'not connected'
+  c.classList.toggle('hidden', traktOn()); d.classList.toggle('hidden', !traktOn())
+}
+async function traktFetch(path, opts = {}){
+  if (trakt.exp && Date.now() > trakt.exp - 864e5 && trakt.refresh){
+    const r = await fetch(base() + '/trakt/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: trakt.refresh, grant_type: 'refresh_token' }) })
+    if (r.ok){ const j = await r.json(); trakt.access = j.access_token; trakt.refresh = j.refresh_token; trakt.exp = (j.created_at + j.expires_in) * 1000; saveTrakt() }
+    else if (r.status === 401){ trakt = {}; saveTrakt(); throw new Error('Trakt sign-in expired. Reconnect in Settings.') }
+  }
+  const r = await fetch(base() + '/trakt' + path, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + trakt.access, ...(opts.headers || {}) } })
+  if (r.status === 401){ trakt = {}; saveTrakt(); traktStatusUI(); throw new Error('Trakt sign-in expired. Reconnect in Settings.') }
+  return r
+}
+let traktPoll = null
+$('#traktConnect').onclick = async () => {
+  const box = $('#traktCode')
+  try {
+    const r = await fetch(base() + '/trakt/oauth/device/code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    if (!r.ok) throw new Error('Trakt said ' + r.status)
+    const d = await r.json()
+    box.innerHTML = `Go to <a href="${esc(d.verification_url)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(d.verification_url.replace(/^https?:\/\//, ''))}</a> and enter
+      <b style="font-size:18px;letter-spacing:2px;color:var(--text)">${esc(d.user_code)}</b>
+      <button class="ghost" id="traktCopy" style="padding:4px 8px;font-size:12px;margin-left:6px">Copy</button><br>Waiting for you to approve…`
+    $('#traktCopy').onclick = () => navigator.clipboard.writeText(d.user_code).then(() => toast('Code copied'), () => {})
+    let interval = (d.interval || 5) * 1000
+    const until = Date.now() + (d.expires_in || 600) * 1000
+    clearTimeout(traktPoll)
+    const poll = async () => {
+      if (Date.now() > until){ box.textContent = 'The code expired. Tap Connect to try again.'; return }
+      const t = await fetch(base() + '/trakt/oauth/device/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: d.device_code }) })
+      if (t.status === 200){
+        const j = await t.json()
+        trakt = { access: j.access_token, refresh: j.refresh_token, exp: (j.created_at + j.expires_in) * 1000 }
+        saveTrakt()
+        try { const u = await (await traktFetch('/users/settings')).json(); trakt.user = u.user && (u.user.username || u.user.name); saveTrakt() } catch {}
+        box.textContent = ''; toast('Trakt connected'); traktStatusUI(); return
+      }
+      if (t.status === 429) interval += 1000
+      else if (t.status === 400) {} // still waiting
+      else { box.textContent = t.status === 418 ? 'You denied access on Trakt.' : 'That code is no longer valid. Tap Connect to try again.'; return }
+      traktPoll = setTimeout(poll, interval)
+    }
+    traktPoll = setTimeout(poll, interval)
+  } catch (e) { box.textContent = 'Could not start Trakt sign-in: ' + e.message }
+}
+$('#traktDisconnect').onclick = async () => {
+  if (!confirm('Disconnect Trakt from this app?')) return
+  trakt = {}; saveTrakt(); traktStatusUI(); toast('Trakt disconnected')
+}
+
+// What Trakt item is this file? Needs a matched title (IMDb id) and, for shows, SxxEyy in the file name.
+async function traktItem(t, f){
+  const m = metaFor(t) || await ensureMeta(t)
+  if (!m || !m.imdb) return null
+  if (m.type === 'movie') return { movie: { ids: { imdb: m.imdb } } }
+  const ep = parseName(baseName(f))
+  const inTorrentName = parseName(t.name)
+  const season = ep.season ?? inTorrentName.season, number = ep.episode ?? inTorrentName.episode
+  if (season == null || number == null) return null   // can't be sure which episode, so don't guess
+  return { show: { ids: { imdb: m.imdb } }, episode: { season, number } }
+}
+let scrobbleState = {}
+async function traktScrobble(action, el, forcePct){
+  if (!traktOn() || !current) return
+  const t = torrents.find(x => x.id === current.tid), f = t && (t.files || []).find(x => x.id === current.fid)
+  if (!t || !f) return
+  const key = current.tid + ':' + current.fid
+  if (action === 'start' && scrobbleState[key] === 'start') return
+  if (action !== 'start' && !scrobbleState[key]) return
+  const pct = forcePct ?? (el && el.duration && isFinite(el.duration) ? Math.min(100, 100 * el.currentTime / el.duration) : 0)
+  try {
+    const item = await traktItem(t, f)
+    if (!item) return
+    scrobbleState[key] = action === 'stop' ? null : action
+    const r = await traktFetch('/scrobble/' + action, { method: 'POST', body: JSON.stringify({ ...item, progress: +pct.toFixed(2) }) })
+    if (action === 'stop' && pct >= 80 && r.ok) toast('Marked watched on Trakt ✓')
+  } catch (e) { if (/expired/.test(e.message)) toast(e.message) }
+}
+async function traktHistory(t, f, add){
+  if (!traktOn()) return
+  try {
+    const item = await traktItem(t, f)
+    if (!item) return toast('Trakt: couldn\'t tell which title or episode this is, so it wasn\'t synced')
+    const body = item.movie ? { movies: [item.movie] }
+      : { shows: [{ ids: item.show.ids, seasons: [{ number: item.episode.season, episodes: [{ number: item.episode.number }] }] }] }
+    const r = await traktFetch(add ? '/sync/history' : '/sync/history/remove', { method: 'POST', body: JSON.stringify(body) })
+    if (r.ok) toast(add ? 'Marked watched on Trakt ✓' : 'Removed from Trakt history')
+  } catch (e) { toast(e.message) }
+}
 
 // ---------- Chromecast (Google Cast; Chrome on Android/desktop only) ----------
 let castReady = false
@@ -1299,7 +1783,7 @@ $('#castBtn').onclick = async () => {
 async function loadOnCast(){
   const session = cast.framework.CastContext.getInstance().getCurrentSession()
   if (!session || !current) return
-  const info = new chrome.cast.media.MediaInfo(current.url, mimeFor(current.name))
+  const info = new chrome.cast.media.MediaInfo(current.url, current.mime || mimeFor(current.name))
   info.metadata = new chrome.cast.media.GenericMediaMetadata()
   info.metadata.title = current.title
   const local = $('#playerStage').querySelector('video,audio')
@@ -1317,10 +1801,15 @@ async function loadOnCast(){
 $('#playerClose').onclick = closePlayer
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closePlayer() })
 
-async function getLink(torrentId, fileId, zip){
-  const q = new URLSearchParams({ token: store.key, torrent_id: torrentId })
+async function getLink(itemId, fileId, zip){
+  const item = torrents.find(x => x.id === itemId) || { kind: 'torrent', rawId: itemId }
+  const raw = item.rawId ?? itemId
+  const [path, idKey] = item.kind === 'webdl' ? ['/webdl/requestdl', 'web_id']
+                      : item.kind === 'usenet' ? ['/usenet/requestdl', 'usenet_id']
+                      : ['/torrents/requestdl', 'torrent_id']
+  const q = new URLSearchParams({ token: store.key, [idKey]: raw })
   if (zip) q.set('zip_link', 'true'); else q.set('file_id', fileId)
-  const r = await api('/torrents/requestdl?' + q)
+  const r = await api(path + '?' + q)
   if (!r.data) throw new Error('TorBox did not return a download link')
   return r.data
 }
@@ -1331,9 +1820,20 @@ async function refresh(force){
   if (document.hidden && !force) return
   busy = true
   try {
-    const r = await api('/torrents/mylist?bypass_cache=true')
-    torrents = r.data || []
+    const [tr, wd, un] = await Promise.allSettled([
+      api('/torrents/mylist?bypass_cache=true'),
+      api('/webdl/mylist?bypass_cache=true'),
+      api('/usenet/mylist?bypass_cache=true'),
+    ])
+    if (tr.status === 'rejected') throw tr.reason
+    const tag = (list, kind, prefix) => (Array.isArray(list) ? list : []).map(x => ({ ...x, kind, rawId: x.id, id: prefix ? prefix + x.id : x.id }))
+    torrents = [
+      ...tag(tr.value.data, 'torrent', ''),
+      ...(wd.status === 'fulfilled' ? tag(wd.value.data, 'webdl', 'w') : []),
+      ...(un.status === 'fulfilled' ? tag(un.value.data, 'usenet', 'u') : []),
+    ]
     render()
+    refreshDetail()
     failCount = 0
   } catch (e) {
     failCount++
@@ -1354,9 +1854,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 ;(async () => {
   if (!store.key){ $('#who').textContent = 'Not connected'; showSettings(true); render(); return }
   if (await testConnection()) await refresh(true)
-  // ?magnet=... auto-add
-  const m = new URLSearchParams(location.search).get('magnet')
-  if (m && m.startsWith('magnet:')){ history.replaceState(null, '', location.pathname); addTorrent({ magnet: m }) }
+  // ?add=… or ?magnet=… auto-add (used by the iPhone Shortcut)
+  const qs = new URLSearchParams(location.search)
+  const incoming = qs.get('add') || qs.get('magnet')
+  if (incoming){ history.replaceState(null, '', location.pathname); addFromText(incoming) }
   schedule()
 })()
 </script>

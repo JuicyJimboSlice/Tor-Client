@@ -5,6 +5,11 @@ This is a web torrent client that uses your [TorBox](https://torbox.app) account
 It's one static `index.html`, so it runs free on GitHub Pages.
 
 ## Features
+- **Plays MKV/HEVC in the app**: files Safari can't play directly are streamed through TorBox, which converts them when needed. Pick the audio language and subtitles under the video.
+- **Poster library**: ▦ shows your downloads as posters with titles and years (from Cinemeta, the free catalog Stremio uses). ☰ switches back to the list. Tap a poster for details, episodes and actions.
+- **Trakt sync**: watched movies and episodes (files named like S01E05) are marked on your Trakt account. See *Trakt setup* below.
+- **Direct links and Usenet**: paste a file-host link or an NZB link (or upload a .nzb) in Add, and TorBox downloads it like a torrent.
+- **Search filters**: filter results by quality and size, hide dead torrents, and sort by seeds, size or date.
 - **Home Screen app**: in Safari, tap Share → Add to Home Screen. It opens full screen with its own icon.
 - **Filter and sort** your list: All / Downloading / Ready tabs, a filter box, and sorting by newest, oldest, name or size.
 - **Episodes**: series play in order, with Prev/Next, an episode picker and auto-play of the next episode. "Continue" picks up where you are.
@@ -45,3 +50,25 @@ Don't use a public CORS proxy. It would see your API key.
 
 ## Updates
 The app checks for a new version each time it opens or comes back to the screen, and reloads itself when there is one. When you change `index.html`, increase `APP_VERSION` near the top of the script so open copies pick up the change.
+
+## Trakt setup (one time)
+1. On trakt.tv, go to **Settings → Your API Apps → New Application** (https://trakt.tv/oauth/applications/new).
+2. Name it `Tor-Client`, set **Redirect uri** to `urn:ietf:wg:oauth:2.0:oob`, and save.
+3. In Cloudflare, open your **tor-client** Worker → **Settings → Variables and Secrets**. Add `TRAKT_CLIENT_ID` (your app's Client ID) and `TRAKT_CLIENT_SECRET` (the Client Secret, added as type **Secret**). Deploy.
+4. In the app, open ⚙︎ → Trakt → **Connect**, and enter the code shown on trakt.tv/activate.
+
+## iPhone Shortcut: send magnets and links from anywhere
+This adds things to TorBox straight from the Share button, without opening the app.
+1. Open the **Shortcuts** app → **+** → name the shortcut **Send to TorBox**.
+2. Tap the **ⓘ** button → turn on **Show in Share Sheet**. Under **Share Sheet Types**, keep only **URLs** and **Text**.
+3. Add the action **Get Contents of URL**:
+   - URL: `https://api.torbox.app/v1/api/torrents/createtorrent`
+   - Method: **POST**
+   - Headers: add `Authorization` with the value `Bearer YOUR_TORBOX_API_KEY`
+   - Request Body: **Form**, add a field `magnet` set to **Shortcut Input**
+4. Add the action **Show Notification** with the text `Sent to TorBox`.
+5. Now, in Safari, long-press a magnet link (or select one) → **Share** → **Send to TorBox**.
+
+For file-host links, make a second shortcut with URL `https://api.torbox.app/v1/api/webdl/createwebdownload` and the form field `link` instead of `magnet`.
+
+Or skip the Shortcut and open `https://<your-worker>.workers.dev/?add=<magnet-or-link>` to add from a bookmark.
