@@ -151,6 +151,33 @@ window.__onGCastApiAvailable = ok => { window.__castOk = ok; if (ok && window.in
 </script>
 <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1" async></script>
 <script>
+// ---------- Auto-update ----------
+// Bump APP_VERSION with every release. On open (and when returning to the tab) the app
+// fetches a fresh copy of itself, and reloads if the version changed.
+const APP_VERSION = '6'
+async function checkForUpdate(){
+  try {
+    const res = await fetch(location.pathname, { cache: 'reload' })  // also refreshes Safari's saved copy
+    const latest = ((await res.text()).match(/const APP_VERSION = '([^']+)'/) || [])[1]
+    if (latest && latest !== APP_VERSION){
+      if (sessionStorage.getItem('tb_updated_to') === latest) return  // avoid reload loops
+      sessionStorage.setItem('tb_updated_to', latest)
+      location.reload()
+    }
+  } catch {}
+}
+if (sessionStorage.getItem('tb_updated_to') === APP_VERSION){
+  sessionStorage.removeItem('tb_updated_to')
+  setTimeout(() => toast('App updated'), 500)
+}
+// Clean ?v=… off the address so bookmarks stay tidy
+if (/[?&]v=/.test(location.search)){
+  const q = new URLSearchParams(location.search); q.delete('v')
+  history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash)
+}
+checkForUpdate()
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate() })
+
 const API_HOST = 'https://api.torbox.app'
 const $ = s => document.querySelector(s)
 const store = {

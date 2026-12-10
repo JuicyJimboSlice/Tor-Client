@@ -36,3 +36,6 @@ Don't use a public CORS proxy. It would see your API key.
 - Your API key is stored only in your browser's local storage on each device. Pages on any of your `github.io` repos share that storage, so only host your own code there.
 - Your TorBox plan's limits apply, such as active download slots and storage time.
 - Only download content you have the right to.
+
+## Updates
+The app checks for a new version each time it opens or comes back to the screen, and reloads itself when there is one. When you change `index.html`, increase `APP_VERSION` near the top of the script so open copies pick up the change.
