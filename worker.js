@@ -1,7 +1,8 @@
 // Cloudflare Worker for Tor-Client.
-//  • Serves the app itself at "/" (pulled live from GitHub, so app updates arrive automatically)
+//  • Serves the app and its files (icons etc.) live from GitHub, so app updates arrive automatically
 //  • Proxies the TorBox API at /v1/api/*   (your API key passes straight through; nothing is stored)
 //  • Proxies the Torrents.csv search index at /tcsv/*
+//  • /sub?url=… fetches subtitle files for the in-app player (only for the app itself)
 //  • /ping answers "ok" so you can check the Worker is running
 //
 // Setup: Cloudflare dashboard → Workers & Pages → your Worker → Edit code → paste this file → Deploy.
@@ -10,7 +11,9 @@
 
 const TARGET = 'https://api.torbox.app'
 const TCSV_TARGET = 'https://torrents-csv.com/service'
-const APP_SOURCE = 'https://raw.githubusercontent.com/JuicyJimboSlice/Tor-Client/main/index.html'
+const REPO_RAW = 'https://raw.githubusercontent.com/JuicyJimboSlice/Tor-Client/main'
+const TYPES = { html:'text/html; charset=utf-8', js:'text/javascript', css:'text/css', png:'image/png',
+                svg:'image/svg+xml', ico:'image/x-icon', json:'application/json', webmanifest:'application/manifest+json' }
 
 export default {
   async fetch(request, env) {
@@ -38,13 +41,29 @@ export default {
         return new Response('ok - Tor-Client Worker is running', { headers: { 'Content-Type': 'text/plain', ...cors } })
       }
 
-      // The app itself
-      if (url.pathname === '/' || url.pathname === '/index.html') {
-        const r = await fetch(APP_SOURCE, { cf: { cacheTtl: 60, cacheEverything: true } })
-        if (!r.ok) return new Response('Could not load the app from GitHub (' + r.status + ')', { status: 502 })
+      // Subtitles for the player: fetch a .srt/.vtt from TorBox's download servers (same-origin callers only)
+      if (url.pathname === '/sub') {
+        if (!sameOrigin) return new Response('Forbidden', { status: 403 })
+        const target = url.searchParams.get('url') || ''
+        if (!/^https:\/\//i.test(target)) return new Response('Bad url', { status: 400 })
+        const r = await fetch(target, { redirect: 'follow' })
+        const len = +(r.headers.get('Content-Length') || 0)
+        if (!r.ok || len > 5e6) return new Response('Subtitle unavailable', { status: 502 })
+        const text = await r.text()
+        if (text.length > 5e6) return new Response('Too large', { status: 413 })
+        return new Response(text, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+      }
+
+      // The app and its files, straight from the GitHub repo
+      if (request.method === 'GET' && !url.pathname.startsWith('/v1/api/') && !url.pathname.startsWith('/tcsv/')) {
+        const path = url.pathname === '/' ? '/index.html' : url.pathname
+        if (!/^\/[\w.-]+$/.test(path)) return new Response('Not found', { status: 404 })
+        const r = await fetch(REPO_RAW + path, { cf: { cacheTtl: 60, cacheEverything: true } })
+        if (!r.ok) return new Response(r.status === 404 ? 'Not found' : 'Could not load from GitHub (' + r.status + ')', { status: r.status === 404 ? 404 : 502 })
+        const type = TYPES[path.split('.').pop().toLowerCase()] || 'application/octet-stream'
         return new Response(r.body, { headers: {
-          'Content-Type': 'text/html; charset=utf-8',
-          'Cache-Control': 'no-cache',
+          'Content-Type': type,
+          'Cache-Control': path === '/index.html' ? 'no-cache' : 'public, max-age=3600',
           'Referrer-Policy': 'no-referrer',
         } })
       }

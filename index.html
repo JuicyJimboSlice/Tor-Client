@@ -4,7 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>Torrent Client · TorBox</title>
+<title>Tor-Client</title>
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tor-Client">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
 <style>
   :root{
     --bg:#0f1115; --panel:#171a21; --line:#262b36; --text:#e7e9ee; --muted:#8a92a6;
@@ -55,7 +63,7 @@
   .res .rm{font-size:12px;color:var(--muted);margin-top:3px;display:flex;gap:10px;flex-wrap:wrap}
   .res .rm .c{color:var(--good);font-weight:600}
   .res button{padding:8px 12px;font-size:13px;flex:none}
-  #player{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:8;display:flex;flex-direction:column;
+  #player{position:fixed;inset:0;background:#07080b;z-index:8;display:flex;flex-direction:column;
           padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 12px)}
   #player .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
   #player .title{font-weight:600;font-size:14px;word-break:break-word;flex:1}
@@ -64,6 +72,18 @@
   #player audio{width:100%}
   #player .msg{color:var(--muted);text-align:center;font-size:14px;padding:20px}
   #player .ext{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px}
+  #epBar{display:flex;gap:8px;align-items:center;margin-top:10px}
+  #epBar select{flex:1;min-width:0;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:#0c0e12;color:var(--text);font-size:14px}
+  #epBar button{padding:9px 12px;flex:none}
+  .listbar{margin-top:6px}
+  .tabs{display:flex;background:#0c0e12;border:1px solid var(--line);border-radius:9px;padding:3px;gap:2px}
+  .tabs button{background:transparent;color:var(--muted);padding:7px 12px;font-size:13px;border-radius:7px}
+  .tabs button.on{background:var(--panel);color:var(--text)}
+  select.sort{padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:#0c0e12;color:var(--text);font-size:13px}
+  .badge{font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;background:#0c0e12;color:var(--muted);white-space:nowrap}
+  .badge.done{color:var(--good)} .badge.part{color:var(--accent)}
+  .file.now{background:rgba(79,140,255,.08);border-radius:6px}
+  @media (display-mode: standalone){ header{padding-top:8px} }
 </style>
 </head>
 <body>
@@ -126,9 +146,23 @@
     </div>
   </section>
 
-  <div class="row" style="justify-content:space-between;margin-top:4px">
-    <div class="sub" id="summary"></div>
-    <button class="ghost" id="refreshBtn" style="padding:6px 10px;font-size:12px">Refresh</button>
+  <div class="listbar">
+    <div class="row">
+      <input type="text" id="filterQ" placeholder="Filter your torrents…" autocomplete="off" spellcheck="false" enterkeyhint="search">
+    </div>
+    <div class="row" style="margin-top:8px;justify-content:space-between">
+      <div class="tabs" id="tabs">
+        <button data-tab="all">All</button><button data-tab="active">Downloading</button><button data-tab="ready">Ready</button>
+      </div>
+      <div class="row" style="gap:6px">
+        <select class="sort" id="sortSel" aria-label="Sort">
+          <option value="new">Newest</option><option value="old">Oldest</option>
+          <option value="name">Name</option><option value="size">Size</option>
+        </select>
+        <button class="ghost" id="refreshBtn" style="padding:7px 10px;font-size:12px">↻</button>
+      </div>
+    </div>
+    <div class="sub" id="summary" style="margin-top:8px"></div>
   </div>
   <section id="list"></section>
 </main>
@@ -138,10 +172,17 @@
     <button class="ghost" id="playerClose">Close</button>
   </div>
   <div class="stage" id="playerStage"></div>
-  <div class="note" id="castStatus" style="text-align:center;margin-top:8px"></div>
+  <div id="epBar" class="hidden">
+    <button class="ghost" id="prevEp" aria-label="Previous episode">‹ Prev</button>
+    <select id="epSel" aria-label="Episode"></select>
+    <button class="ghost" id="nextEp" aria-label="Next episode">Next ›</button>
+  </div>
+  <div class="note" id="playInfo" style="text-align:center;margin-top:8px"></div>
+  <div class="note" id="castStatus" style="text-align:center;margin-top:4px"></div>
   <div class="ext">
     <button class="ghost hidden" id="airplayBtn">AirPlay</button>
     <button class="ghost hidden" id="castBtn">Cast to TV</button>
+    <button class="ghost hidden" id="markBtn">Mark watched</button>
     <a class="btn ghost" id="openVlc">Open in VLC</a>
     <a class="btn ghost" id="openInfuse">Open in Infuse</a>
   </div>
@@ -156,7 +197,7 @@ window.__onGCastApiAvailable = ok => { window.__castOk = ok; if (ok && window.in
 // ---------- Auto-update ----------
 // Bump APP_VERSION with every release. On open (and when returning to the tab) the app
 // fetches a fresh copy of itself, and reloads if the version changed.
-const APP_VERSION = '10'
+const APP_VERSION = '11'
 async function checkForUpdate(){
   try {
     const res = await fetch(location.pathname, { cache: 'reload' })  // also refreshes Safari's saved copy
@@ -368,19 +409,87 @@ function stateClass(t){
 }
 function isReady(t){ return !!(t.download_present || t.download_finished) }
 
+// List view state (remembered on this device)
+const view = {
+  tab: localStorage.getItem('tb_tab') || 'all',
+  sort: localStorage.getItem('tb_sort') || 'new',
+  q: '',
+  limit: 25,
+}
+function syncViewUI(){
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === view.tab))
+  $('#sortSel').value = view.sort
+}
+$('#tabs').onclick = e => {
+  const b = e.target.closest('[data-tab]'); if (!b) return
+  view.tab = b.dataset.tab; view.limit = 25
+  try { localStorage.setItem('tb_tab', view.tab) } catch {}
+  syncViewUI(); render()
+}
+$('#sortSel').onchange = e => {
+  view.sort = e.target.value; view.limit = 25
+  try { localStorage.setItem('tb_sort', view.sort) } catch {}
+  render()
+}
+let filterTimer
+$('#filterQ').addEventListener('input', e => {
+  clearTimeout(filterTimer)
+  filterTimer = setTimeout(() => { view.q = e.target.value.trim().toLowerCase(); view.limit = 25; render() }, 150)
+})
+syncViewUI()
+
+function visibleTorrents(){
+  const words = view.q.split(/\s+/).filter(Boolean)
+  let list = torrents.filter(t => {
+    if (view.tab === 'active' && isReady(t)) return false
+    if (view.tab === 'ready' && !isReady(t)) return false
+    if (!words.length) return true
+    const name = (t.name || '').toLowerCase()
+    return words.every(w => name.includes(w))
+  })
+  const byName = (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' })
+  const cmp = {
+    new:  (a, b) => new Date(b.created_at) - new Date(a.created_at),
+    old:  (a, b) => new Date(a.created_at) - new Date(b.created_at),
+    name: byName,
+    size: (a, b) => (b.size || 0) - (a.size || 0),
+  }[view.sort] || (() => 0)
+  return list.sort(cmp)
+}
+
+function fileBadge(t, f){
+  if (!['video','audio','external'].includes(mediaKind(f.name))) return ''
+  const p = progressOf(t.id, f.id)
+  if (!p) return ''
+  if (p.done) return '<span class="badge done">✓ watched</span>'
+  if (p.d) return `<span class="badge part">${Math.round(100 * p.t / p.d)}%</span>`
+  return ''
+}
+
 function render(){
   const list = $('#list')
   if (!torrents.length){
-    list.innerHTML = '<div class="card empty">No torrents in your TorBox yet. Paste a magnet link above.</div>'
+    list.innerHTML = '<div class="card empty">No torrents in your TorBox yet. Search or paste a magnet link above.</div>'
     $('#summary').textContent = ''
     return
   }
   const active = torrents.filter(t => !isReady(t)).length
-  $('#summary').textContent = `${torrents.length} torrent${torrents.length === 1 ? '' : 's'}${active ? ` · ${active} in progress` : ''}`
-  list.innerHTML = torrents.map(t => {
+  const shown = visibleTorrents()
+  $('#summary').textContent = `${shown.length === torrents.length ? '' : shown.length + ' of '}${torrents.length} torrent${torrents.length === 1 ? '' : 's'}${active ? ` · ${active} downloading` : ''}`
+  if (!shown.length){
+    list.innerHTML = `<div class="card empty">Nothing matches${view.q ? ' "' + esc(view.q) + '"' : ''}${view.tab !== 'all' ? ' in this tab' : ''}.</div>`
+    return
+  }
+  const page = shown.slice(0, view.limit)
+  list.innerHTML = page.map(t => {
     const pct = Math.max(0, Math.min(100, (t.progress || 0) * 100))
     const ready = isReady(t)
-    const files = t.files || []
+    const files = sortFiles(t.files || [])
+    const eps = playableFiles(t)
+    const next = ready && eps.length ? pickPlay(t) : null
+    const playLabel = !next ? '' : eps.length > 1
+      ? (progressOf(t.id, next.id) ? '▶ Continue' : '▶ Play') + ` <span style="opacity:.8;font-weight:500">${esc(shortEp(next, eps))}</span>`
+      : (progressOf(t.id, next.id) && !progressOf(t.id, next.id).done ? '▶ Resume' : '▶ Play')
     return `
     <div class="card" data-id="${t.id}">
       <div class="head">
@@ -391,32 +500,33 @@ function render(){
       <div class="stats">
         <span><b>${ready ? '100' : pct.toFixed(1)}%</b></span>
         <span>Size <b>${bytes(t.size)}</b></span>
+        ${eps.length > 1 ? `<span>Episodes <b>${eps.filter(f => progressOf(t.id, f.id)?.done).length}/${eps.length}</b> watched</span>` : ''}
         ${ready ? '' : `<span>↓ <b>${bytes(t.download_speed)}/s</b></span>
         <span>Seeds <b>${t.seeds ?? 0}</b></span>
         <span>Peers <b>${t.peers ?? 0}</b></span>
         <span>ETA <b>${eta(t.eta)}</b></span>`}
       </div>
       <div class="row" style="margin-top:10px">
-        ${ready && files.length > 1 ? `<button data-a="zip">Download all (.zip)</button>` : ''}
-        ${ready && files.length === 1 && mediaKind(files[0].name) ? `<button data-a="play" data-f="${files[0].id}">▶ Play</button>` : ''}
-        ${ready && files.length === 1 ? `<button ${mediaKind(files[0].name) ? 'class="ghost"' : ''} data-a="dl" data-f="${files[0].id}">Download</button>` : ''}
-        ${ready && files.length > 1 && files.some(f => mediaKind(f.name)) ? `<button data-a="play" data-f="${pickMain(files).id}">▶ Play</button>` : ''}
+        ${next ? `<button data-a="play" data-f="${next.id}">${playLabel}</button>` : ''}
+        ${ready && files.length > 1 ? `<button class="ghost" data-a="zip">Download all (.zip)</button>` : ''}
+        ${ready && files.length === 1 ? `<button class="ghost" data-a="dl" data-f="${files[0].id}">Download</button>` : ''}
         ${!ready ? `<button class="ghost" data-a="reannounce">Find more peers</button>` : ''}
         <button class="danger" data-a="delete">Delete</button>
       </div>
-      ${files.length ? `
+      ${files.length > 1 || (files.length === 1 && ready) ? `
       <details class="files" ${openDetails.has(t.id) ? 'open' : ''}>
-        <summary>${files.length} file${files.length === 1 ? '' : 's'}</summary>
+        <summary>${eps.length > 1 ? eps.length + ' episodes · ' : ''}${files.length} file${files.length === 1 ? '' : 's'}</summary>
         ${files.map(f => `
           <div class="file">
-            <span class="n">${esc(f.short_name || f.name)} <span style="color:var(--muted)">(${bytes(f.size)})</span></span>
-            ${ready ? `${mediaKind(f.name) ? `<button data-a="play" data-f="${f.id}">▶ Play</button>` : ''}
+            <span class="n">${esc(f.short_name || f.name)} <span style="color:var(--muted)">(${bytes(f.size)})</span> ${fileBadge(t, f)}</span>
+            ${ready ? `${mediaKind(f.name) ? `<button data-a="play" data-f="${f.id}">▶</button>` : ''}
                        <button class="ghost" data-a="copy" data-f="${f.id}">Copy link</button>
-                       <button data-a="dl" data-f="${f.id}">Download</button>` : ''}
+                       <button class="ghost" data-a="dl" data-f="${f.id}">Download</button>` : ''}
           </div>`).join('')}
       </details>` : ''}
     </div>`
-  }).join('')
+  }).join('') + (shown.length > view.limit
+    ? `<div class="row" style="justify-content:center;margin:8px 0 20px"><button class="ghost" id="showMore">Show more (${shown.length - view.limit} left)</button></div>` : '')
 }
 
 $('#list').addEventListener('toggle', e => {
@@ -426,6 +536,7 @@ $('#list').addEventListener('toggle', e => {
 }, true)
 
 $('#list').addEventListener('click', async e => {
+  if (e.target.id === 'showMore'){ view.limit += 25; return render() }
   const b = e.target.closest('[data-a]'); if (!b) return
   const id = +b.closest('[data-id]').dataset.id
   const a = b.dataset.a, fileId = b.dataset.f
@@ -438,9 +549,7 @@ $('#list').addEventListener('click', async e => {
         if (w) w.location = url; else location.href = url
       } catch (err) { if (w) w.close(); throw err }
     } else if (a === 'play'){
-      const t = torrents.find(x => x.id === id)
-      const f = (t?.files || []).find(x => String(x.id) === String(fileId))
-      openPlayer(f ? (f.short_name || f.name) : 'Media', f ? f.name : '', await getLink(id, fileId, false))
+      await playFile(id, +fileId)
     } else if (a === 'copy'){
       const url = await getLink(id, fileId, false)
       try { await navigator.clipboard.writeText(url); toast('Link copied. Paste it into VLC or Infuse to stream.') }
@@ -607,32 +716,199 @@ function mediaKind(name){
   if (VIDEO_OTHER.includes(e)) return 'external'
   return null
 }
-// For multi-file torrents, "Play" picks the biggest media file (usually the movie/episode)
+// For multi-file torrents without episodes, "Play" picks the biggest media file (usually the movie)
 function pickMain(files){
   return files.filter(f => mediaKind(f.name)).sort((a, b) => (b.size || 0) - (a.size || 0))[0]
 }
+const SUB_EXT = ['srt', 'vtt']
+const natural = (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' })
+function sortFiles(files){ return files.slice().sort(natural) }
+function baseName(f){ return String(f.short_name || f.name || '').split('/').pop() }
+function stem(name){ return name.replace(/\.[^.]+$/, '').toLowerCase() }
 
-let current = null // { title, name, url }
+// Episodes = the playable video/audio files in a torrent, in natural (S01E02 before S01E10) order.
+// Tiny files (samples, extras under 5% of the biggest) are left out when there are several.
+function playableFiles(t){
+  const media = (t.files || []).filter(f => ['video','audio','external'].includes(mediaKind(f.name)))
+  if (media.length <= 1) return media
+  const biggest = Math.max(...media.map(f => f.size || 0))
+  return sortFiles(media.filter(f => (f.size || 0) >= biggest * 0.05 && !/\bsample\b/i.test(f.name)))
+}
+// What "Play" should start: the episode in progress, else the one after the last watched, else the first
+function pickPlay(t){
+  const eps = playableFiles(t)
+  if (eps.length <= 1) return eps[0] || pickMain(t.files || [])
+  let lastDone = -1, best = null
+  eps.forEach((f, i) => {
+    const p = progressOf(t.id, f.id)
+    if (p?.done) lastDone = i
+    else if (p && (!best || p.at > best.at)) best = { f, at: p.at }
+  })
+  if (best) return best.f
+  return eps[Math.min(lastDone + 1, eps.length - 1)]
+}
+// Short label like "S01E05" or "Ep 5"
+function shortEp(f, eps){
+  const n = baseName(f)
+  const m = n.match(/S(\d{1,2})\s*E(\d{1,3})/i)
+  if (m) return `S${m[1].padStart(2,'0')}E${m[2].padStart(2,'0')}`
+  const m2 = n.match(/\b(?:ep(?:isode)?|e)\s*(\d{1,4})\b|\s-\s(\d{1,4})\b|#(\d{1,4})\b/i)
+  if (m2) return 'Ep ' + (+(m2[1] || m2[2] || m2[3]))
+  return 'Ep ' + (eps.indexOf(f) + 1)
+}
 
-function openPlayer(title, name, url){
-  current = { title, name, url }
-  const kind = mediaKind(name)
+// ---------- Watch progress (saved on this device) ----------
+let progress = {}
+try { progress = JSON.parse(localStorage.getItem('tb_prog') || '{}') } catch {}
+function progressOf(tid, fid){ return progress[tid + ':' + fid] }
+function saveProgress(tid, fid, t, d, done){
+  const k = tid + ':' + fid
+  if (done) progress[k] = { t: 0, d, done: true, at: Date.now() }
+  else if (t > 5) progress[k] = { t, d, at: Date.now() }
+  else return
+  // keep the store small: drop the oldest beyond 500 entries
+  const keys = Object.keys(progress)
+  if (keys.length > 500) keys.sort((a, b) => progress[a].at - progress[b].at).slice(0, keys.length - 500).forEach(k => delete progress[k])
+  try { localStorage.setItem('tb_prog', JSON.stringify(progress)) } catch {}
+}
+function clock(sec){
+  sec = Math.floor(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0')
+}
+
+// ---------- Subtitles ----------
+function srtToVtt(srt){
+  return 'WEBVTT\n\n' + srt.replace(/\r/g, '').replace(/^﻿/, '')
+    .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')
+    .replace(/^\d+\n(?=\d{2}:\d{2}:\d{2}\.\d{3} -->)/gm, '')
+}
+function subsFor(t, video){
+  const subs = (t.files || []).filter(f => SUB_EXT.includes(ext(f.name)))
+  if (!subs.length) return []
+  const vs = stem(baseName(video))
+  const matched = subs.filter(f => stem(baseName(f)).startsWith(vs))
+  if (matched.length) return matched
+  // Folder layouts like "Subs/<episode name>/2_English.srt"
+  const inFolder = subs.filter(f => f.name.toLowerCase().includes('/' + vs + '/'))
+  if (inFolder.length) return inFolder
+  return playableFiles(t).length === 1 ? subs : []
+}
+function subLabel(f, video){
+  const extra = stem(baseName(f)).slice(stem(baseName(video)).length).replace(/^[\s._-]+/, '')
+  return extra || stem(baseName(f)).replace(/^\d+_/, '') || 'Subtitles'
+}
+async function fetchText(url){
+  // TorBox's download servers may not allow the app to read files directly; fall back to the Worker
+  try { const r = await fetch(url); if (r.ok) return await r.text() } catch {}
+  if (!(SELF_HOSTED || store.proxy)) throw new Error('no proxy')
+  const r = await fetch(base() + '/sub?url=' + encodeURIComponent(url))
+  if (!r.ok) throw new Error('sub ' + r.status)
+  return r.text()
+}
+async function attachSubs(el, t, video, token){
+  const subs = subsFor(t, video)
+  if (!subs.length) return
+  let added = 0
+  for (const f of subs.slice(0, 8)){
+    try {
+      const txt = await fetchText(await getLink(t.id, f.id, false))
+      if (token !== playToken) return
+      const vtt = ext(f.name) === 'srt' ? srtToVtt(txt) : txt
+      const tr = document.createElement('track')
+      tr.kind = 'subtitles'
+      tr.label = subLabel(f, video)
+      tr.srclang = (tr.label.match(/\b(en|eng|english)\b/i) ? 'en' : 'und')
+      tr.src = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }))
+      if (!added && (subs.length === 1 || tr.srclang === 'en')) tr.default = true
+      el.appendChild(tr); added++
+    } catch {}
+  }
+  if (added) $('#castStatus').textContent = `${added} subtitle track${added > 1 ? 's' : ''} loaded. Use the captions button to switch.`
+}
+
+// ---------- Player ----------
+let current = null  // { tid, fid, title, name, url }
+let playToken = 0, saveTimer = 0
+
+async function playFile(tid, fid){
+  const t = torrents.find(x => x.id === tid); if (!t) return
+  const f = (t.files || []).find(x => x.id === fid); if (!f) return
+  const token = ++playToken
+  saveCurrent()
+  const eps = playableFiles(t)
+  const idx = eps.findIndex(x => x.id === fid)
   const stage = $('#playerStage')
-  $('#playerTitle').textContent = title
-  $('#castStatus').textContent = ''
+  $('#playerTitle').textContent = eps.length > 1 ? `${shortEp(f, eps)} · ${baseName(f)}` : baseName(f)
+  $('#playInfo').textContent = ''; $('#castStatus').textContent = ''
+  $('#airplayBtn').classList.add('hidden')
+  stage.innerHTML = '<div class="msg">Loading…</div>'
+  $('#player').classList.remove('hidden'); document.body.style.overflow = 'hidden'
+
+  // Episode bar
+  $('#epBar').classList.toggle('hidden', eps.length < 2 || idx < 0)
+  if (eps.length > 1 && idx > -1){
+    $('#epSel').innerHTML = eps.map((e, i) => {
+      const p = progressOf(tid, e.id)
+      return `<option value="${e.id}" ${i === idx ? 'selected' : ''}>${p?.done ? '✓ ' : ''}${esc(shortEp(e, eps))} · ${esc(baseName(e))}</option>`
+    }).join('')
+    $('#prevEp').disabled = idx === 0
+    $('#nextEp').disabled = idx === eps.length - 1
+  }
+
+  let url
+  try { url = await getLink(tid, fid, false) }
+  catch (e) { stage.innerHTML = `<div class="msg">${esc(e.message)}</div>`; return }
+  if (token !== playToken) return
+  current = { tid, fid, title: baseName(f), name: f.name, url }
   $('#openVlc').href = 'vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(url)
   $('#openInfuse').href = 'infuse://x-callback-url/play?url=' + encodeURIComponent(url)
-  $('#airplayBtn').classList.add('hidden')
-  stage.innerHTML = ''
+
+  const kind = mediaKind(f.name)
+  const p = progressOf(tid, fid)
+  const mark = $('#markBtn')
+  mark.classList.toggle('hidden', kind !== 'external')
+  mark.textContent = p?.done ? '✓ Watched' : 'Mark watched'
+
   if (kind === 'video' || kind === 'audio'){
     const el = document.createElement(kind)
     el.controls = true; el.autoplay = true; el.preload = 'metadata'
     el.setAttribute('playsinline', ''); el.setAttribute('x-webkit-airplay', 'allow')
     el.src = url
     el.onerror = () => {
+      if (token !== playToken) return
       stage.innerHTML = '<div class="msg">This browser can\'t play this file\'s format.<br>Try casting, or VLC/Infuse below.</div>'
-      $('#airplayBtn').classList.add('hidden')
+      $('#airplayBtn').classList.add('hidden'); mark.classList.remove('hidden')
     }
+    // Resume where you left off
+    el.addEventListener('loadedmetadata', () => {
+      if (p && !p.done && p.t > 15 && (!el.duration || p.t < el.duration - 20)){
+        el.currentTime = p.t
+        $('#playInfo').innerHTML = `Resumed at ${clock(p.t)} · <a href="#" id="startOver" style="color:var(--accent)">Start over</a>`
+        $('#startOver').onclick = ev => { ev.preventDefault(); el.currentTime = 0; $('#playInfo').textContent = '' }
+      }
+    }, { once: true })
+    // Save progress every few seconds, and when paused
+    el.addEventListener('timeupdate', () => {
+      if (Date.now() - saveTimer < 5000) return
+      saveTimer = Date.now()
+      if (el.duration) saveProgress(tid, fid, el.currentTime, el.duration, el.currentTime / el.duration > 0.92)
+    })
+    el.addEventListener('pause', () => saveCurrent())
+    // Next episode
+    el.addEventListener('ended', () => {
+      saveProgress(tid, fid, 0, el.duration, true)
+      const n = eps[idx + 1]
+      if (idx > -1 && n){
+        let left = 5
+        $('#playInfo').innerHTML = `Next: ${esc(shortEp(n, eps))} in <b id="cd">${left}</b>s · <a href="#" id="cancelNext" style="color:var(--accent)">Cancel</a>`
+        const timer = setInterval(() => {
+          if (token !== playToken) return clearInterval(timer)
+          if (--left <= 0){ clearInterval(timer); playFile(tid, n.id) }
+          else { const c = $('#cd'); if (c) c.textContent = left }
+        }, 1000)
+        $('#cancelNext').onclick = ev => { ev.preventDefault(); clearInterval(timer); $('#playInfo').textContent = '' }
+      } else render()
+    })
     // AirPlay (Safari on iPhone, iPad, Mac)
     if (window.WebKitPlaybackTargetAvailabilityEvent){
       el.addEventListener('webkitplaybacktargetavailabilitychanged', e => {
@@ -642,22 +918,53 @@ function openPlayer(title, name, url){
         $('#castStatus').textContent = el.webkitCurrentPlaybackTargetIsWireless ? 'Playing on AirPlay device' : ''
       })
     }
+    stage.innerHTML = ''
     stage.appendChild(el)
+    if (kind === 'video') attachSubs(el, t, f, token)
   } else {
-    stage.innerHTML = `<div class="msg">.${esc(ext(name))} files don't play in the browser on iPhone.<br>Open it in VLC or Infuse instead (both free on the App Store). VLC can also send it to a Chromecast.</div>`
+    stage.innerHTML = `<div class="msg">.${esc(ext(f.name))} files don't play in the browser on iPhone.<br>Open it in VLC or Infuse below (both free on the App Store). VLC can also send it to a Chromecast.${
+      eps.length > 1 ? '<br><br>When you\'re done, tap <b>Mark watched</b> so the app knows where you are in the series.' : ''}</div>`
   }
   updateCastBtn()
-  $('#player').classList.remove('hidden')
-  document.body.style.overflow = 'hidden'
+}
+
+function saveCurrent(){
+  const m = $('#playerStage').querySelector('video,audio')
+  if (m && current && m.duration) saveProgress(current.tid, current.fid, m.currentTime, m.duration, m.currentTime / m.duration > 0.92)
 }
 function closePlayer(){
+  saveCurrent()
+  playToken++
   const m = $('#playerStage').querySelector('video,audio')
-  if (m){ m.pause(); m.removeAttribute('src'); m.load() }
+  if (m){
+    m.querySelectorAll('track').forEach(tr => URL.revokeObjectURL(tr.src))
+    m.pause(); m.removeAttribute('src'); m.load()
+  }
   $('#playerStage').innerHTML = ''
   $('#player').classList.add('hidden')
   document.body.style.overflow = ''
   current = null
+  render()
 }
+function stepEp(dir){
+  if (!current) return
+  const t = torrents.find(x => x.id === current.tid); if (!t) return
+  const eps = playableFiles(t)
+  const i = eps.findIndex(x => x.id === current.fid)
+  const n = eps[i + dir]
+  if (n) playFile(current.tid, n.id)
+}
+$('#prevEp').onclick = () => stepEp(-1)
+$('#nextEp').onclick = () => stepEp(1)
+$('#epSel').onchange = e => { if (current) playFile(current.tid, +e.target.value) }
+$('#markBtn').onclick = () => {
+  if (!current) return
+  const p = progressOf(current.tid, current.fid)
+  if (p?.done){ delete progress[current.tid + ':' + current.fid]; try { localStorage.setItem('tb_prog', JSON.stringify(progress)) } catch {} }
+  else saveProgress(current.tid, current.fid, 0, 0, true)
+  $('#markBtn').textContent = progressOf(current.tid, current.fid)?.done ? '✓ Watched' : 'Mark watched'
+}
+window.addEventListener('pagehide', saveCurrent)
 $('#airplayBtn').onclick = () => {
   const m = $('#playerStage').querySelector('video,audio')
   if (m && m.webkitShowPlaybackTargetPicker) m.webkitShowPlaybackTargetPicker()
@@ -737,7 +1044,7 @@ async function refresh(force){
   busy = true
   try {
     const r = await api('/torrents/mylist?bypass_cache=true')
-    torrents = (r.data || []).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    torrents = r.data || []
     render()
     failCount = 0
   } catch (e) {

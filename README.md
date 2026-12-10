@@ -5,6 +5,11 @@ This is a web torrent client that uses your [TorBox](https://torbox.app) account
 It's one static `index.html`, so it runs free on GitHub Pages.
 
 ## Features
+- **Home Screen app**: in Safari, tap Share → Add to Home Screen. It opens full screen with its own icon.
+- **Filter and sort** your list: All / Downloading / Ready tabs, a filter box, and sorting by newest, oldest, name or size.
+- **Episodes**: series play in order, with Prev/Next, an episode picker and auto-play of the next episode. "Continue" picks up where you are.
+- **Resume**: playback position is saved on your device, and progress and ✓ watched marks show in the file list. For formats that open in VLC/Infuse, tap **Mark watched**.
+- **Subtitles**: .srt/.vtt files in the torrent load into the player automatically. Use the captions button to switch tracks.
 - **Search** the public [Torrents.csv](https://torrents-csv.com) index through your Worker. Results TorBox already has are marked ⚡ Instant and listed first. Tap **Add** to send one to your account.
 - **Web search buttons**: add your own sites in ⚙︎ Settings (one per line, `Name | https://site/search?q=%s`). Copy a magnet link there, then tap **Paste & add**.
 - Add torrents from magnet links, info hashes, or `.torrent` files
