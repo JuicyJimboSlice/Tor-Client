@@ -156,7 +156,7 @@ window.__onGCastApiAvailable = ok => { window.__castOk = ok; if (ok && window.in
 // ---------- Auto-update ----------
 // Bump APP_VERSION with every release. On open (and when returning to the tab) the app
 // fetches a fresh copy of itself, and reloads if the version changed.
-const APP_VERSION = '9'
+const APP_VERSION = '10'
 async function checkForUpdate(){
   try {
     const res = await fetch(location.pathname, { cache: 'reload' })  // also refreshes Safari's saved copy
@@ -208,7 +208,10 @@ function eta(s){
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])) }
 
 // ---------- API ----------
+// When the app is opened from your Worker's own address, it talks to that same address (no proxy setting needed)
+const SELF_HOSTED = /\.workers\.dev$/i.test(location.hostname)
 function base(){
+  if (SELF_HOSTED) return location.origin
   let b = (store.proxy || API_HOST).trim()
   if (!/^https?:\/\//i.test(b)) b = 'https://' + b
   return b.replace(/\/+$/, '').replace(/\/v1\/api$/i, '')
@@ -227,10 +230,10 @@ async function api(path, { method = 'GET', body, json } = {}){
       res = await fetch(base() + '/v1/api' + path, { method, headers, body: payload })
     }
   } catch (e) {
-    let msg = store.proxy
+    let msg = (store.proxy || SELF_HOSTED)
       ? 'Could not reach your proxy. Check the URL. It should look like https://tor-client.NAME.workers.dev'
       : null
-    if (store.proxy){
+    if (store.proxy || SELF_HOSTED){
       // Is the proxy reachable at all? (a plain request, no key)
       try {
         const probe = await fetch(base() + '/v1/api/user/me')
@@ -251,6 +254,7 @@ async function api(path, { method = 'GET', body, json } = {}){
 // ---------- Settings ----------
 function showSettings(show){
   $('#settings').classList.toggle('hidden', !show)
+  if (SELF_HOSTED){ $('#proxy').classList.add('hidden'); $('label[for=proxy]').classList.add('hidden') }
   $('#apiKey').value = store.key
   $('#proxy').value = store.proxy
   $('#sitesText').value = sites().map(x => `${x.name} | ${x.url}`).join('\n')
@@ -297,7 +301,7 @@ $('#diagBtn').onclick = async () => {
                  `Key: ${keyInput ? keyInput.length + ' chars, ' + keyInput.slice(0,4) + '…' : '(empty)'}`]
   const show = () => out.textContent = lines.join('\n')
   show()
-  let pb = proxyInput
+  let pb = SELF_HOSTED ? location.origin : proxyInput
   if (pb && !/^https?:\/\//i.test(pb)) pb = 'https://' + pb
   pb = pb.replace(/\/+$/, '').replace(/\/v1\/api$/i, '')
   async function test(label, url, opts){
@@ -456,7 +460,7 @@ $('#list').addEventListener('click', async e => {
 const TCSV_HOST = 'https://torrents-csv.com/service'
 let results = [], nextCursor = null, lastQuery = ''
 
-function tcsvBase(){ return store.proxy ? base() + '/tcsv' : TCSV_HOST }
+function tcsvBase(){ return (SELF_HOSTED || store.proxy) ? base() + '/tcsv' : TCSV_HOST }
 
 async function searchTorrents(q, more){
   if (!store.key) return showSettings(true)
