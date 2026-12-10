@@ -3,6 +3,7 @@
 //  • Proxies the TorBox API at /v1/api/*   (your API key passes straight through; nothing is stored)
 //  • Proxies the Torrents.csv search index at /tcsv/*
 //  • /sub?url=… fetches subtitle files for the in-app player (only for the app itself)
+//  • /file?url=… passes a downloaded file (e.g. a PDF/EPUB) through to the in-app reader (only for the app itself)
 //  • /ping answers "ok" so you can check the Worker is running
 //
 // Setup: Cloudflare dashboard → Workers & Pages → your Worker → Edit code → paste this file → Deploy.
@@ -52,6 +53,18 @@ export default {
         const text = await r.text()
         if (text.length > 5e6) return new Response('Too large', { status: 413 })
         return new Response(text, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+      }
+
+      // Book files for the in-app reader: stream a file from TorBox's download servers (same-origin callers only)
+      if (url.pathname === '/file') {
+        if (!sameOrigin) return new Response('Forbidden', { status: 403 })
+        const target = url.searchParams.get('url') || ''
+        if (!/^https:\/\//i.test(target)) return new Response('Bad url', { status: 400 })
+        const r = await fetch(target, { redirect: 'follow' })
+        if (!r.ok) return new Response('File unavailable (' + r.status + ')', { status: 502 })
+        const h = new Headers({ 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream', 'Cache-Control': 'no-store' })
+        if (r.headers.get('Content-Length')) h.set('Content-Length', r.headers.get('Content-Length'))
+        return new Response(r.body, { headers: h })
       }
 
       // The app and its files, straight from the GitHub repo

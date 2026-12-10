@@ -9,6 +9,7 @@ It's one static `index.html`, so it runs free on GitHub Pages.
 - **Filter and sort** your list: All / Downloading / Ready tabs, a filter box, and sorting by newest, oldest, name or size.
 - **Episodes**: series play in order, with Prev/Next, an episode picker and auto-play of the next episode. "Continue" picks up where you are.
 - **Resume**: playback position is saved on your device, and progress and ✓ watched marks show in the file list. For formats that open in VLC/Infuse, tap **Mark watched**.
+- **Read ebooks**: PDFs and EPUBs open in the app with 📖 Read. Your page is remembered, and the button changes to Continue. Tap the screen edges or ‹ › to turn pages, A−/A+ to change text size (zoom for PDFs), and pick chapters from the menu. **Send to Books** opens the iPhone share sheet so you can save the book to Apple Books, Kindle or Files.
 - **Subtitles**: .srt/.vtt files in the torrent load into the player automatically. Use the captions button to switch tracks.
 - **Search** the public [Torrents.csv](https://torrents-csv.com) index through your Worker. Results TorBox already has are marked ⚡ Instant and listed first. Tap **Add** to send one to your account.
 - **Web search buttons**: add your own sites in ⚙︎ Settings (one per line, `Name | https://site/search?q=%s`). Copy a magnet link there, then tap **Paste & add**.

@@ -84,6 +84,20 @@
   .badge.done{color:var(--good)} .badge.part{color:var(--accent)}
   .file.now{background:rgba(79,140,255,.08);border-radius:6px}
   @media (display-mode: standalone){ header{padding-top:8px} }
+  #reader{position:fixed;inset:0;background:#07080b;z-index:8;display:flex;flex-direction:column;
+          padding:calc(env(safe-area-inset-top) + 8px) 10px calc(env(safe-area-inset-bottom) + 10px)}
+  #reader .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+  #reader .title{font-weight:600;font-size:14px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #rStage{flex:1;min-height:0;position:relative;overflow:auto;-webkit-overflow-scrolling:touch;border-radius:8px;background:#0f1115}
+  #rStage canvas{display:block;margin:0 auto;background:#fff}
+  #rStage .epub{position:absolute;inset:0}
+  #rStage .msg{color:var(--muted);text-align:center;font-size:14px;padding:40px 20px}
+  .tapzone{position:absolute;top:0;bottom:0;width:18%;z-index:2}
+  .tapzone.l{left:0} .tapzone.r{right:0}
+  #rBar{display:flex;gap:6px;align-items:center;margin-top:8px}
+  #rBar button{padding:9px 11px;flex:none}
+  #rBar select{flex:1;min-width:0;padding:9px 8px;border-radius:8px;border:1px solid var(--line);background:#0c0e12;color:var(--text);font-size:13px}
+  #rInfo{font-size:12px;color:var(--muted);text-align:center;margin-top:6px}
 </style>
 </head>
 <body>
@@ -187,6 +201,22 @@
     <a class="btn ghost" id="openInfuse">Open in Infuse</a>
   </div>
 </div>
+<div id="reader" class="hidden">
+  <div class="top">
+    <div class="title" id="rTitle"></div>
+    <button class="ghost" id="rSmaller" aria-label="Smaller text" style="padding:8px 10px">A−</button>
+    <button class="ghost" id="rBigger" aria-label="Larger text" style="padding:8px 10px">A+</button>
+    <button class="ghost" id="rClose">Close</button>
+  </div>
+  <div id="rStage"></div>
+  <div id="rBar">
+    <button class="ghost" id="rPrev" aria-label="Previous page">‹</button>
+    <select id="rJump" aria-label="Go to"></select>
+    <button class="ghost" id="rNext" aria-label="Next page">›</button>
+    <button class="ghost" id="rShare">Send to Books</button>
+  </div>
+  <div id="rInfo"></div>
+</div>
 <div id="toast"></div>
 
 <script>
@@ -197,7 +227,7 @@ window.__onGCastApiAvailable = ok => { window.__castOk = ok; if (ok && window.in
 // ---------- Auto-update ----------
 // Bump APP_VERSION with every release. On open (and when returning to the tab) the app
 // fetches a fresh copy of itself, and reloads if the version changed.
-const APP_VERSION = '11'
+const APP_VERSION = '12'
 async function checkForUpdate(){
   try {
     const res = await fetch(location.pathname, { cache: 'reload' })  // also refreshes Safari's saved copy
@@ -458,10 +488,10 @@ function visibleTorrents(){
 }
 
 function fileBadge(t, f){
-  if (!['video','audio','external'].includes(mediaKind(f.name))) return ''
+  if (!['video','audio','external'].includes(mediaKind(f.name)) && !bookKind(f.name)) return ''
   const p = progressOf(t.id, f.id)
   if (!p) return ''
-  if (p.done) return '<span class="badge done">✓ watched</span>'
+  if (p.done) return `<span class="badge done">✓ ${bookKind(f.name) ? 'read' : 'watched'}</span>`
   if (p.d) return `<span class="badge part">${Math.round(100 * p.t / p.d)}%</span>`
   return ''
 }
@@ -487,6 +517,8 @@ function render(){
     const files = sortFiles(t.files || [])
     const eps = playableFiles(t)
     const next = ready && eps.length ? pickPlay(t) : null
+    const book = ready && !eps.length ? pickBook(t) : null
+    const bp = book && progressOf(t.id, book.id)
     const playLabel = !next ? '' : eps.length > 1
       ? (progressOf(t.id, next.id) ? '▶ Continue' : '▶ Play') + ` <span style="opacity:.8;font-weight:500">${esc(shortEp(next, eps))}</span>`
       : (progressOf(t.id, next.id) && !progressOf(t.id, next.id).done ? '▶ Resume' : '▶ Play')
@@ -508,6 +540,7 @@ function render(){
       </div>
       <div class="row" style="margin-top:10px">
         ${next ? `<button data-a="play" data-f="${next.id}">${playLabel}</button>` : ''}
+        ${book ? `<button data-a="read" data-f="${book.id}">📖 ${bp && !bp.done ? 'Continue' + (bp.page ? ' p.' + bp.page : bp.t ? ' ' + bp.t + '%' : '') : 'Read'}</button>` : ''}
         ${ready && files.length > 1 ? `<button class="ghost" data-a="zip">Download all (.zip)</button>` : ''}
         ${ready && files.length === 1 ? `<button class="ghost" data-a="dl" data-f="${files[0].id}">Download</button>` : ''}
         ${!ready ? `<button class="ghost" data-a="reannounce">Find more peers</button>` : ''}
@@ -519,7 +552,7 @@ function render(){
         ${files.map(f => `
           <div class="file">
             <span class="n">${esc(f.short_name || f.name)} <span style="color:var(--muted)">(${bytes(f.size)})</span> ${fileBadge(t, f)}</span>
-            ${ready ? `${mediaKind(f.name) ? `<button data-a="play" data-f="${f.id}">▶</button>` : ''}
+            ${ready ? `${mediaKind(f.name) ? `<button data-a="play" data-f="${f.id}">▶</button>` : ''}${bookKind(f.name) ? `<button data-a="read" data-f="${f.id}">📖</button>` : ''}
                        <button class="ghost" data-a="copy" data-f="${f.id}">Copy link</button>
                        <button class="ghost" data-a="dl" data-f="${f.id}">Download</button>` : ''}
           </div>`).join('')}
@@ -550,6 +583,8 @@ $('#list').addEventListener('click', async e => {
       } catch (err) { if (w) w.close(); throw err }
     } else if (a === 'play'){
       await playFile(id, +fileId)
+    } else if (a === 'read'){
+      await openBook(id, +fileId)
     } else if (a === 'copy'){
       const url = await getLink(id, fileId, false)
       try { await navigator.clipboard.writeText(url); toast('Link copied. Paste it into VLC or Infuse to stream.') }
@@ -969,6 +1004,259 @@ $('#airplayBtn').onclick = () => {
   const m = $('#playerStage').querySelector('video,audio')
   if (m && m.webkitShowPlaybackTargetPicker) m.webkitShowPlaybackTargetPicker()
 }
+
+// ---------- Ebook reader (PDF via pdf.js, EPUB via epub.js) ----------
+const BOOK_EXT = ['pdf', 'epub']
+function bookKind(name){ const e = ext(name); return BOOK_EXT.includes(e) ? e : null }
+function pickBook(t){ return (t.files || []).filter(f => bookKind(f.name)).sort((a, b) => (b.size || 0) - (a.size || 0))[0] }
+const LIB = {
+  pdf: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs',
+  pdfWorker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs',
+  jszip: 'https://cdn.jsdelivr.net/npm/jszip@3.10.2/dist/jszip.min.js',
+  epub: 'https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js',
+}
+const loaded = {}
+function loadScript(src){
+  return loaded[src] ||= new Promise((ok, fail) => {
+    const sc = document.createElement('script'); sc.src = src; sc.onload = ok
+    sc.onerror = () => { delete loaded[src]; fail(new Error('Could not load the reader. Check your connection.')) }
+    document.head.appendChild(sc)
+  })
+}
+function persistProgress(){ try { localStorage.setItem('tb_prog', JSON.stringify(progress)) } catch {} }
+
+// Download a file's bytes, showing progress. Tries TorBox directly, then via your Worker.
+// `looksRight` checks the first bytes so an error page is never mistaken for the book.
+async function readBody(res, onProgress){
+  const total = +res.headers.get('Content-Length') || 0
+  if (!res.body || !res.body.getReader) return new Uint8Array(await res.arrayBuffer())
+  const reader = res.body.getReader(), chunks = []; let got = 0
+  for (;;){
+    const { done, value } = await reader.read(); if (done) break
+    chunks.push(value); got += value.length; onProgress && onProgress(got, total)
+  }
+  const out = new Uint8Array(got); let o = 0
+  for (const c of chunks){ out.set(c, o); o += c.length }
+  return out
+}
+async function fetchBytes(url, onProgress, looksRight = () => true){
+  try {
+    const res = await fetch(url)
+    if (res.ok){ const b = await readBody(res, onProgress); if (looksRight(b)) return b }
+  } catch {}
+  if (!(SELF_HOSTED || store.proxy)) throw new Error('Reading in the app needs the Cloudflare Worker. Use Download instead.')
+  const res = await fetch(base() + '/file?url=' + encodeURIComponent(url))
+  if (res.status === 404) throw new Error('Update your Cloudflare Worker (worker.js in the repo) to read books in the app.')
+  if (!res.ok) throw new Error('Could not download the book (' + res.status + ')')
+  const b = await readBody(res, onProgress)
+  if (!looksRight(b)) throw new Error('That file doesn\'t look like a valid book.')
+  return b
+}
+const MAGIC = {
+  pdf: b => b.length > 4 && String.fromCharCode(...b.slice(0, 1024)).includes('%PDF'),
+  epub: b => b.length > 4 && b[0] === 0x50 && b[1] === 0x4b,   // "PK" (zip)
+}
+
+let R = null  // current reader session
+let readToken = 0
+
+async function openBook(tid, fid){
+  const t = torrents.find(x => x.id === tid); if (!t) return
+  const f = (t.files || []).find(x => x.id === fid); if (!f) return
+  const kind = bookKind(f.name); if (!kind) return
+  const token = ++readToken
+  closeReader(true)
+  R = { tid, fid, kind, name: baseName(f), zoom: 1, font: +(localStorage.getItem('tb_font') || 100) }
+  const stage = $('#rStage')
+  $('#rTitle').textContent = R.name
+  $('#rInfo').textContent = ''
+  $('#rJump').innerHTML = ''
+  stage.innerHTML = '<div class="msg">Getting the book…</div>'
+  $('#reader').classList.remove('hidden'); document.body.style.overflow = 'hidden'
+  try {
+    const url = await getLink(tid, fid, false)
+    const bytes = await fetchBytes(url, (got, total) => {
+      if (token === readToken) stage.innerHTML = `<div class="msg">Downloading… ${bytes_(got)}${total ? ' of ' + bytes_(total) : ''}</div>`
+    }, MAGIC[kind])
+    if (token !== readToken) return
+    const type = kind === 'pdf' ? 'application/pdf' : 'application/epub+zip'
+    R.file = new File([bytes], R.name, { type })
+    stage.innerHTML = '<div class="msg">Opening…</div>'
+    if (kind === 'pdf') await openPdf(bytes, token)
+    else await openEpub(bytes, token)
+  } catch (e) {
+    if (token === readToken) stage.innerHTML = `<div class="msg">${esc(e.message || 'Could not open this book.')}<br><br>You can still tap <b>Send to Books</b> or use Download.</div>`
+  }
+}
+function bytes_(n){ return bytes(n) }
+
+// ----- PDF -----
+async function openPdf(bytes, token){
+  const pdfjs = await import(LIB.pdf)
+  pdfjs.GlobalWorkerOptions.workerSrc = LIB.pdfWorker
+  const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise
+  if (token !== readToken){ doc.destroy(); return }
+  R.doc = doc; R.pages = doc.numPages
+  const saved = progressOf(R.tid, R.fid)
+  R.page = Math.min(Math.max(1, saved?.page || 1), R.pages)
+  R.zoom = +(localStorage.getItem('tb_pdfzoom') || 1)
+  const opts = []
+  for (let i = 1; i <= R.pages; i++) opts.push(`<option value="${i}">Page ${i} of ${R.pages}</option>`)
+  $('#rJump').innerHTML = opts.join('')
+  $('#rStage').innerHTML = '<canvas></canvas><div class="tapzone l"></div><div class="tapzone r"></div>'
+  bindTapZones()
+  await renderPdf()
+  if (saved?.page > 1) toast(`Picked up at page ${R.page}`)
+}
+async function renderPdf(){
+  if (!R || !R.doc) return
+  const token = R.renderToken = (R.renderToken || 0) + 1
+  const page = await R.doc.getPage(R.page)
+  if (!R || token !== R.renderToken) return
+  const stage = $('#rStage'), canvas = stage.querySelector('canvas')
+  const vp1 = page.getViewport({ scale: 1 })
+  const fit = Math.min((stage.clientWidth - 2) / vp1.width, R.zoom === 1 ? (stage.clientHeight - 2) / vp1.height : Infinity)
+  const scale = (R.zoom === 1 ? fit : (stage.clientWidth - 2) / vp1.width * R.zoom)
+  const dpr = Math.min(window.devicePixelRatio || 1, 3)
+  const vp = page.getViewport({ scale: scale * dpr })
+  canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height)
+  canvas.style.width = Math.floor(vp.width / dpr) + 'px'; canvas.style.height = Math.floor(vp.height / dpr) + 'px'
+  R.task && R.task.cancel && R.task.cancel()
+  R.task = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp })
+  try { await R.task.promise } catch { return }
+  stage.scrollTop = 0
+  $('#rJump').value = String(R.page)
+  $('#rInfo').textContent = `Page ${R.page} of ${R.pages} · ${Math.round(100 * R.page / R.pages)}%`
+  $('#rPrev').disabled = R.page <= 1; $('#rNext').disabled = R.page >= R.pages
+  progress[R.tid + ':' + R.fid] = { page: R.page, pages: R.pages, t: R.page, d: R.pages, done: R.page >= R.pages, at: Date.now() }
+  persistProgress()
+}
+
+// ----- EPUB -----
+async function openEpub(bytes, token){
+  await loadScript(LIB.jszip); await loadScript(LIB.epub)
+  if (token !== readToken) return
+  const stage = $('#rStage')
+  stage.innerHTML = '<div class="epub" id="epubView"></div><div class="tapzone l"></div><div class="tapzone r"></div>'
+  bindTapZones()
+  const book = ePub(bytes.buffer.slice(0))
+  R.book = book
+  const rendition = book.renderTo('epubView', { width: '100%', height: '100%', spread: 'none', flow: 'paginated', allowScriptedContent: false })
+  R.rendition = rendition
+  rendition.themes.default({
+    'body': { 'color': '#e7e9ee !important', 'background': '#0f1115 !important', 'line-height': '1.55 !important',
+              'padding': '0 6px !important', 'font-family': '-apple-system, Georgia, serif !important' },
+    'a': { 'color': '#7aa7ff !important' },
+    'img': { 'max-width': '100% !important' },
+  })
+  rendition.themes.fontSize(R.font + '%')
+  rendition.on('keyup', e => { if (e.key === 'ArrowRight') rendition.next(); if (e.key === 'ArrowLeft') rendition.prev() })
+  rendition.on('relocated', loc => {
+    if (!R || R.rendition !== rendition) return
+    const cfi = loc.start.cfi
+    let pct = book.locations.length() ? book.locations.percentageFromCfi(cfi) : null
+    const done = !!loc.atEnd
+    const chap = loc.start.displayed ? `Page ${loc.start.displayed.page} of ${loc.start.displayed.total} in this chapter` : ''
+    $('#rInfo').textContent = [chap, pct != null ? Math.round(pct * 100) + '% of book' : ''].filter(Boolean).join(' · ')
+    $('#rPrev').disabled = !!loc.atStart; $('#rNext').disabled = done
+    const prev = progressOf(R.tid, R.fid)
+    progress[R.tid + ':' + R.fid] = { cfi, t: pct != null ? Math.round(pct * 100) : (prev?.t || 0), d: 100, done, at: Date.now() }
+    persistProgress()
+    // highlight current chapter in the menu
+    const href = loc.start.href
+    const opt = [...$('#rJump').options].find(o => o.value.split('#')[0] === href)
+    if (opt) $('#rJump').value = opt.value
+  })
+  const nav = await book.loaded.navigation
+  const flat = []
+  ;(function walk(items, depth){ items.forEach(i => { flat.push({ label: (depth ? '— '.repeat(depth) : '') + (i.label || '').trim(), href: i.href }); if (i.subitems) walk(i.subitems, depth + 1) }) })(nav.toc || [], 0)
+  $('#rJump').innerHTML = flat.length
+    ? flat.map(i => `<option value="${esc(i.href)}">${esc(i.label || 'Chapter')}</option>`).join('')
+    : '<option>Contents unavailable</option>'
+  const saved = progressOf(R.tid, R.fid)
+  await rendition.display(saved?.cfi || undefined)
+  if (saved?.cfi) toast('Picked up where you left off')
+  // Work out whole-book percentages in the background
+  book.ready.then(() => book.locations.generate(1200)).then(() => {
+    if (R && R.rendition === rendition && rendition.location) rendition.emit('relocated', rendition.location)
+  }).catch(() => {})
+}
+
+// ----- Controls -----
+function bindTapZones(){
+  $('#rStage .tapzone.l').onclick = () => turn(-1)
+  $('#rStage .tapzone.r').onclick = () => turn(1)
+}
+function turn(dir){
+  if (!R) return
+  if (R.kind === 'pdf' && R.doc){
+    const n = R.page + dir
+    if (n >= 1 && n <= R.pages){ R.page = n; renderPdf() }
+  } else if (R.rendition){ dir > 0 ? R.rendition.next() : R.rendition.prev() }
+}
+$('#rPrev').onclick = () => turn(-1)
+$('#rNext').onclick = () => turn(1)
+$('#rJump').onchange = e => {
+  if (!R) return
+  if (R.kind === 'pdf'){ R.page = +e.target.value; renderPdf() }
+  else if (R.rendition) R.rendition.display(e.target.value)
+}
+function resize(dir){
+  if (!R) return
+  if (R.kind === 'pdf'){
+    R.zoom = Math.max(1, Math.min(3, Math.round((R.zoom + dir * 0.25) * 100) / 100))
+    try { localStorage.setItem('tb_pdfzoom', R.zoom) } catch {}
+    renderPdf()
+  } else if (R.rendition){
+    R.font = Math.max(70, Math.min(200, R.font + dir * 10))
+    try { localStorage.setItem('tb_font', R.font) } catch {}
+    R.rendition.themes.fontSize(R.font + '%')
+  }
+}
+$('#rSmaller').onclick = () => resize(-1)
+$('#rBigger').onclick = () => resize(1)
+document.addEventListener('keydown', e => {
+  if (!R || $('#reader').classList.contains('hidden')) return
+  if (e.key === 'ArrowRight') turn(1)
+  if (e.key === 'ArrowLeft') turn(-1)
+})
+let resizeTimer
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (R && R.kind === 'pdf') renderPdf() }, 200) })
+
+// Send to Books: the iPhone share sheet lists Books (and Kindle, Files…) for PDFs and EPUBs
+async function shareBook(file){
+  if (navigator.canShare && navigator.canShare({ files: [file] })){
+    try { await navigator.share({ files: [file], title: file.name }); return } catch (e) { if (e.name === 'AbortError') return }
+  }
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(file); a.download = file.name
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+  toast('Saved to Downloads. Open it in Files, then Share → Books.')
+}
+$('#rShare').onclick = async () => {
+  if (!R) return
+  if (R.file) return shareBook(R.file)
+  toast('Still downloading the book…')
+}
+
+function closeReader(silent){
+  if (R){
+    try { R.task && R.task.cancel && R.task.cancel() } catch {}
+    try { R.doc && R.doc.destroy() } catch {}
+    try { R.rendition && R.rendition.destroy() } catch {}
+    try { R.book && R.book.destroy() } catch {}
+  }
+  R = null
+  if (silent) return
+  readToken++
+  $('#rStage').innerHTML = ''
+  $('#reader').classList.add('hidden')
+  document.body.style.overflow = ''
+  render()
+}
+$('#rClose').onclick = () => closeReader()
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#reader').classList.contains('hidden')) closeReader() })
 
 // ---------- Chromecast (Google Cast; Chrome on Android/desktop only) ----------
 let castReady = false
