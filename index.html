@@ -47,6 +47,15 @@
   #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222838;color:var(--text);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw;z-index:9}
   #toast.show{opacity:1}
   .err{color:var(--bad);font-size:13px;margin-top:8px;white-space:pre-wrap}
+  #player{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:8;display:flex;flex-direction:column;
+          padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 12px)}
+  #player .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+  #player .title{font-weight:600;font-size:14px;word-break:break-word;flex:1}
+  #player .stage{flex:1;display:flex;align-items:center;justify-content:center;min-height:0}
+  #player video{width:100%;max-height:100%;background:#000;border-radius:8px}
+  #player audio{width:100%}
+  #player .msg{color:var(--muted);text-align:center;font-size:14px;padding:20px}
+  #player .ext{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px}
 </style>
 </head>
 <body>
@@ -92,6 +101,17 @@
   </div>
   <section id="list"></section>
 </main>
+<div id="player" class="hidden">
+  <div class="top">
+    <div class="title" id="playerTitle"></div>
+    <button class="ghost" id="playerClose">Close</button>
+  </div>
+  <div class="stage" id="playerStage"></div>
+  <div class="ext">
+    <a class="btn ghost" id="openVlc">Open in VLC</a>
+    <a class="btn ghost" id="openInfuse">Open in Infuse</a>
+  </div>
+</div>
 <div id="toast"></div>
 
 <script>
@@ -251,7 +271,9 @@ function render(){
       </div>
       <div class="row" style="margin-top:10px">
         ${ready && files.length > 1 ? `<button data-a="zip">Download all (.zip)</button>` : ''}
-        ${ready && files.length === 1 ? `<button data-a="dl" data-f="${files[0].id}">Download</button>` : ''}
+        ${ready && files.length === 1 && mediaKind(files[0].name) ? `<button data-a="play" data-f="${files[0].id}">▶ Play</button>` : ''}
+        ${ready && files.length === 1 ? `<button ${mediaKind(files[0].name) ? 'class="ghost"' : ''} data-a="dl" data-f="${files[0].id}">Download</button>` : ''}
+        ${ready && files.length > 1 && files.some(f => mediaKind(f.name)) ? `<button data-a="play" data-f="${pickMain(files).id}">▶ Play</button>` : ''}
         ${!ready ? `<button class="ghost" data-a="reannounce">Find more peers</button>` : ''}
         <button class="danger" data-a="delete">Delete</button>
       </div>
@@ -261,7 +283,8 @@ function render(){
         ${files.map(f => `
           <div class="file">
             <span class="n">${esc(f.short_name || f.name)} <span style="color:var(--muted)">(${bytes(f.size)})</span></span>
-            ${ready ? `<button class="ghost" data-a="copy" data-f="${f.id}">Copy link</button>
+            ${ready ? `${mediaKind(f.name) ? `<button data-a="play" data-f="${f.id}">▶ Play</button>` : ''}
+                       <button class="ghost" data-a="copy" data-f="${f.id}">Copy link</button>
                        <button data-a="dl" data-f="${f.id}">Download</button>` : ''}
           </div>`).join('')}
       </details>` : ''}
@@ -287,6 +310,10 @@ $('#list').addEventListener('click', async e => {
         const url = await getLink(id, fileId, a === 'zip')
         if (w) w.location = url; else location.href = url
       } catch (err) { if (w) w.close(); throw err }
+    } else if (a === 'play'){
+      const t = torrents.find(x => x.id === id)
+      const f = (t?.files || []).find(x => String(x.id) === String(fileId))
+      openPlayer(f ? (f.short_name || f.name) : 'Media', f ? f.name : '', await getLink(id, fileId, false))
     } else if (a === 'copy'){
       const url = await getLink(id, fileId, false)
       try { await navigator.clipboard.writeText(url); toast('Link copied. Paste it into VLC or Infuse to stream.') }
@@ -301,6 +328,54 @@ $('#list').addEventListener('click', async e => {
     }
   } catch (err) { toast(err.message) }
 })
+
+// ---------- Player ----------
+const VIDEO_NATIVE = ['mp4','m4v','mov','webm']
+const VIDEO_OTHER  = ['mkv','avi','wmv','flv','ts','m2ts','mpg','mpeg','3gp','ogv']
+const AUDIO_NATIVE = ['mp3','m4a','aac','wav','flac','alac','ogg','opus','m4b']
+function ext(name){ return (String(name).split('.').pop() || '').toLowerCase() }
+function mediaKind(name){
+  const e = ext(name)
+  if (VIDEO_NATIVE.includes(e)) return 'video'
+  if (AUDIO_NATIVE.includes(e)) return 'audio'
+  if (VIDEO_OTHER.includes(e)) return 'external'
+  return null
+}
+// For multi-file torrents, "Play" picks the biggest media file (usually the movie/episode)
+function pickMain(files){
+  return files.filter(f => mediaKind(f.name)).sort((a, b) => (b.size || 0) - (a.size || 0))[0]
+}
+
+function openPlayer(title, name, url){
+  const kind = mediaKind(name)
+  const stage = $('#playerStage')
+  $('#playerTitle').textContent = title
+  $('#openVlc').href = 'vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(url)
+  $('#openInfuse').href = 'infuse://x-callback-url/play?url=' + encodeURIComponent(url)
+  stage.innerHTML = ''
+  if (kind === 'video' || kind === 'audio'){
+    const el = document.createElement(kind)
+    el.controls = true; el.autoplay = true; el.preload = 'metadata'
+    el.setAttribute('playsinline', ''); el.src = url
+    el.onerror = () => {
+      stage.innerHTML = '<div class="msg">This browser can\'t play this file\'s format.<br>Try VLC or Infuse below.</div>'
+    }
+    stage.appendChild(el)
+  } else {
+    stage.innerHTML = `<div class="msg">.${esc(ext(name))} files don't play in the browser on iPhone.<br>Open it in VLC or Infuse instead (both free on the App Store).</div>`
+  }
+  $('#player').classList.remove('hidden')
+  document.body.style.overflow = 'hidden'
+}
+function closePlayer(){
+  const m = $('#playerStage').querySelector('video,audio')
+  if (m){ m.pause(); m.removeAttribute('src'); m.load() }
+  $('#playerStage').innerHTML = ''
+  $('#player').classList.add('hidden')
+  document.body.style.overflow = ''
+}
+$('#playerClose').onclick = closePlayer
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePlayer() })
 
 async function getLink(torrentId, fileId, zip){
   const q = new URLSearchParams({ token: store.key, torrent_id: torrentId })

@@ -8,7 +8,8 @@ It's one static `index.html`, so it runs free on GitHub Pages.
 - Add torrents from magnet links, info hashes, or `.torrent` files
 - See live progress, speed, seeds, peers, and time left for each torrent
 - Download single files or a whole torrent as a .zip
-- **Copy link**: paste a file's link into VLC or Infuse to stream it
+- **▶ Play**: watch or listen to finished files in the app. MP4, MOV, M4V, MP3, M4A and similar formats play in the browser. Other formats, like MKV, open in VLC or Infuse with one tap.
+- **Copy link**: paste a file's link into another player to stream it
 - Delete torrents, or ask trackers for more peers
 - Auto-add from a link: `https://<you>.github.io/<repo>/?magnet=<magnet-uri>`
 
