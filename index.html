@@ -154,7 +154,7 @@ window.__onGCastApiAvailable = ok => { window.__castOk = ok; if (ok && window.in
 // ---------- Auto-update ----------
 // Bump APP_VERSION with every release. On open (and when returning to the tab) the app
 // fetches a fresh copy of itself, and reloads if the version changed.
-const APP_VERSION = '7'
+const APP_VERSION = '8'
 async function checkForUpdate(){
   try {
     const res = await fetch(location.pathname, { cache: 'reload' })  // also refreshes Safari's saved copy
@@ -180,9 +180,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 
 const API_HOST = 'https://api.torbox.app'
 const $ = s => document.querySelector(s)
+function cleanKey(k){ return String(k || '').replace(/[^A-Za-z0-9._-]/g, '') }
 const store = {
-  get key(){ try { return localStorage.getItem('tb_key') || '' } catch { return '' } },
-  set key(v){ try { v ? localStorage.setItem('tb_key', v) : localStorage.removeItem('tb_key') } catch {} },
+  // Keep only characters an API key can contain; drops hidden spaces/formatting picked up when pasting
+  get key(){ try { return cleanKey(localStorage.getItem('tb_key') || '') } catch { return '' } },
+  set key(v){ v = cleanKey(v); try { v ? localStorage.setItem('tb_key', v) : localStorage.removeItem('tb_key') } catch {} },
   get proxy(){ try { return localStorage.getItem('tb_proxy') || '' } catch { return '' } },
   set proxy(v){ try { v ? localStorage.setItem('tb_proxy', v) : localStorage.removeItem('tb_proxy') } catch {} },
 }
@@ -223,9 +225,17 @@ async function api(path, { method = 'GET', body, json } = {}){
       res = await fetch(base() + '/v1/api' + path, { method, headers, body: payload })
     }
   } catch (e) {
-    const err = new Error(store.proxy
+    let msg = store.proxy
       ? 'Could not reach your proxy. Check the URL. It should look like https://tor-client.NAME.workers.dev'
-      : 'Your browser blocked the direct connection to TorBox. Set up the proxy (see README) and paste its URL in Settings.')
+      : null
+    if (store.proxy){
+      // Is the proxy reachable at all? (a plain request, no key)
+      try {
+        const probe = await fetch(base() + '/v1/api/user/me')
+        msg = `Your proxy is reachable, but the request with your API key failed (${e.message}). Re-copy your API key from torbox.app and tap Save & test.`
+      } catch {}
+    }
+    const err = new Error(msg ?? 'Your browser blocked the direct connection to TorBox. Set up the proxy (see README) and paste its URL in Settings.')
     err.network = true; throw err
   }
   let data = null
