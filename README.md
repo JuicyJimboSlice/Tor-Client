@@ -11,6 +11,7 @@ It's one static `index.html`, so it runs free on GitHub Pages.
 - See live progress, speed, seeds, peers, and time left for each torrent
 - Download single files or a whole torrent as a .zip
 - **▶ Play**: watch or listen to finished files in the app. MP4, MOV, M4V, MP3, M4A and similar formats play in the browser. Other formats, like MKV, open in VLC or Infuse with one tap.
+- **AirPlay / Chromecast**: the player has an AirPlay button in Safari. **Cast to TV** appears in Chrome on Android or a computer. On iPhone, to use a Chromecast, open the file in VLC and cast from there.
 - **Copy link**: paste a file's link into another player to stream it
 - Delete torrents, or ask trackers for more peers
 - Auto-add from a link: `https://<you>.github.io/<repo>/?magnet=<magnet-uri>`

@@ -136,13 +136,20 @@
     <button class="ghost" id="playerClose">Close</button>
   </div>
   <div class="stage" id="playerStage"></div>
+  <div class="note" id="castStatus" style="text-align:center;margin-top:8px"></div>
   <div class="ext">
+    <button class="ghost hidden" id="airplayBtn">AirPlay</button>
+    <button class="ghost hidden" id="castBtn">Cast to TV</button>
     <a class="btn ghost" id="openVlc">Open in VLC</a>
     <a class="btn ghost" id="openInfuse">Open in Infuse</a>
   </div>
 </div>
 <div id="toast"></div>
 
+<script>
+window.__onGCastApiAvailable = ok => { window.__castOk = ok; if (ok && window.initCast) window.initCast() }
+</script>
+<script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1" async></script>
 <script>
 const API_HOST = 'https://api.torbox.app'
 const $ = s => document.querySelector(s)
@@ -522,24 +529,41 @@ function pickMain(files){
   return files.filter(f => mediaKind(f.name)).sort((a, b) => (b.size || 0) - (a.size || 0))[0]
 }
 
+let current = null // { title, name, url }
+
 function openPlayer(title, name, url){
+  current = { title, name, url }
   const kind = mediaKind(name)
   const stage = $('#playerStage')
   $('#playerTitle').textContent = title
+  $('#castStatus').textContent = ''
   $('#openVlc').href = 'vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(url)
   $('#openInfuse').href = 'infuse://x-callback-url/play?url=' + encodeURIComponent(url)
+  $('#airplayBtn').classList.add('hidden')
   stage.innerHTML = ''
   if (kind === 'video' || kind === 'audio'){
     const el = document.createElement(kind)
     el.controls = true; el.autoplay = true; el.preload = 'metadata'
-    el.setAttribute('playsinline', ''); el.src = url
+    el.setAttribute('playsinline', ''); el.setAttribute('x-webkit-airplay', 'allow')
+    el.src = url
     el.onerror = () => {
-      stage.innerHTML = '<div class="msg">This browser can\'t play this file\'s format.<br>Try VLC or Infuse below.</div>'
+      stage.innerHTML = '<div class="msg">This browser can\'t play this file\'s format.<br>Try casting, or VLC/Infuse below.</div>'
+      $('#airplayBtn').classList.add('hidden')
+    }
+    // AirPlay (Safari on iPhone, iPad, Mac)
+    if (window.WebKitPlaybackTargetAvailabilityEvent){
+      el.addEventListener('webkitplaybacktargetavailabilitychanged', e => {
+        $('#airplayBtn').classList.toggle('hidden', e.availability !== 'available')
+      })
+      el.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+        $('#castStatus').textContent = el.webkitCurrentPlaybackTargetIsWireless ? 'Playing on AirPlay device' : ''
+      })
     }
     stage.appendChild(el)
   } else {
-    stage.innerHTML = `<div class="msg">.${esc(ext(name))} files don't play in the browser on iPhone.<br>Open it in VLC or Infuse instead (both free on the App Store).</div>`
+    stage.innerHTML = `<div class="msg">.${esc(ext(name))} files don't play in the browser on iPhone.<br>Open it in VLC or Infuse instead (both free on the App Store). VLC can also send it to a Chromecast.</div>`
   }
+  updateCastBtn()
   $('#player').classList.remove('hidden')
   document.body.style.overflow = 'hidden'
 }
@@ -549,7 +573,69 @@ function closePlayer(){
   $('#playerStage').innerHTML = ''
   $('#player').classList.add('hidden')
   document.body.style.overflow = ''
+  current = null
 }
+$('#airplayBtn').onclick = () => {
+  const m = $('#playerStage').querySelector('video,audio')
+  if (m && m.webkitShowPlaybackTargetPicker) m.webkitShowPlaybackTargetPicker()
+}
+
+// ---------- Chromecast (Google Cast; Chrome on Android/desktop only) ----------
+let castReady = false
+function mimeFor(name){
+  return ({ mp4:'video/mp4', m4v:'video/mp4', mov:'video/mp4', webm:'video/webm', mkv:'video/x-matroska',
+            mp3:'audio/mpeg', m4a:'audio/mp4', m4b:'audio/mp4', aac:'audio/aac', flac:'audio/flac',
+            wav:'audio/wav', ogg:'audio/ogg', opus:'audio/ogg' })[ext(name)] || 'video/mp4'
+}
+window.initCast = () => {
+  try {
+    const ctx = cast.framework.CastContext.getInstance()
+    ctx.setOptions({
+      receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+      autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED,
+    })
+    castReady = true
+    ctx.addEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, updateCastBtn)
+    ctx.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, e => {
+      if ((e.sessionState === 'SESSION_STARTED' || e.sessionState === 'SESSION_RESUMED') && current && castPending){
+        castPending = false; loadOnCast()
+      }
+    })
+    updateCastBtn()
+  } catch {}
+}
+let castPending = false
+if (window.__castOk) window.initCast()
+function updateCastBtn(){
+  if (!castReady) return $('#castBtn').classList.add('hidden')
+  const state = cast.framework.CastContext.getInstance().getCastState()
+  $('#castBtn').classList.toggle('hidden', state === cast.framework.CastState.NO_DEVICES_AVAILABLE)
+  $('#castBtn').textContent = state === cast.framework.CastState.CONNECTED ? 'Cast this' : 'Cast to TV'
+}
+$('#castBtn').onclick = async () => {
+  const ctx = cast.framework.CastContext.getInstance()
+  if (ctx.getCurrentSession()) return loadOnCast()
+  castPending = true
+  try { await ctx.requestSession() } catch { castPending = false }
+}
+async function loadOnCast(){
+  const session = cast.framework.CastContext.getInstance().getCurrentSession()
+  if (!session || !current) return
+  const info = new chrome.cast.media.MediaInfo(current.url, mimeFor(current.name))
+  info.metadata = new chrome.cast.media.GenericMediaMetadata()
+  info.metadata.title = current.title
+  const local = $('#playerStage').querySelector('video,audio')
+  const req = new chrome.cast.media.LoadRequest(info)
+  if (local && local.currentTime) req.currentTime = local.currentTime
+  try {
+    await session.loadMedia(req)
+    if (local) local.pause()
+    $('#castStatus').textContent = 'Playing on ' + (session.getCastDevice().friendlyName || 'Chromecast')
+  } catch (e) {
+    $('#castStatus').textContent = 'The Chromecast couldn\'t play this file. MKV/HEVC may not be supported on older models.'
+  }
+}
+
 $('#playerClose').onclick = closePlayer
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closePlayer() })
 
