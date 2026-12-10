@@ -34,15 +34,22 @@ export default {
     else if (url.pathname.startsWith('/tcsv/')) upstreamUrl = TCSV_TARGET + url.pathname.slice('/tcsv'.length) + url.search
     else return new Response('Not found', { status: 404, headers: cors })
 
-    const upstream = await fetch(upstreamUrl, {
+    let upstream
+    try {
+    upstream = await fetch(upstreamUrl, {
       method: request.method,
       headers: {
         ...(upstreamUrl.startsWith(TARGET) ? { 'Authorization': request.headers.get('Authorization') || '' } : { 'User-Agent': 'tor-client-proxy' }),
         ...(request.headers.get('Content-Type') ? { 'Content-Type': request.headers.get('Content-Type') } : {}),
       },
       body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body,
-      redirect: 'manual',
+      redirect: 'follow',
     })
+    } catch (e) {
+      // Return a readable error (with CORS headers) instead of a blank failure
+      return Response.json({ success: false, detail: 'Proxy could not reach ' + new URL(upstreamUrl).host + ': ' + e.message },
+        { status: 502, headers: cors })
+    }
 
     const headers = new Headers(upstream.headers)
     for (const [k, v] of Object.entries(cors)) headers.set(k, v)

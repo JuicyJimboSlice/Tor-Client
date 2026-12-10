@@ -154,7 +154,7 @@ window.__onGCastApiAvailable = ok => { window.__castOk = ok; if (ok && window.in
 // ---------- Auto-update ----------
 // Bump APP_VERSION with every release. On open (and when returning to the tab) the app
 // fetches a fresh copy of itself, and reloads if the version changed.
-const APP_VERSION = '6'
+const APP_VERSION = '7'
 async function checkForUpdate(){
   try {
     const res = await fetch(location.pathname, { cache: 'reload' })  // also refreshes Safari's saved copy
@@ -216,7 +216,12 @@ async function api(path, { method = 'GET', body, json } = {}){
   if (json){ headers['Content-Type'] = 'application/json'; payload = JSON.stringify(json) }
   let res
   try {
-    res = await fetch(base() + '/v1/api' + path, { method, headers, body: payload })
+    try { res = await fetch(base() + '/v1/api' + path, { method, headers, body: payload }) }
+    catch (e) {
+      if (method !== 'GET') throw e
+      await new Promise(r => setTimeout(r, 1500))  // brief hiccup? try once more
+      res = await fetch(base() + '/v1/api' + path, { method, headers, body: payload })
+    }
   } catch (e) {
     const err = new Error(store.proxy
       ? 'Could not reach your proxy. Check the URL. It should look like https://tor-client.NAME.workers.dev'
@@ -674,7 +679,7 @@ async function getLink(torrentId, fileId, zip){
   return r.data
 }
 
-let busy = false
+let busy = false, failCount = 0
 async function refresh(force){
   if (!store.key || busy) return
   if (document.hidden && !force) return
@@ -683,9 +688,11 @@ async function refresh(force){
     const r = await api('/torrents/mylist?bypass_cache=true')
     torrents = (r.data || []).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
     render()
+    failCount = 0
   } catch (e) {
+    failCount++
     if (force) toast(e.message)
-    if (e.network) showSettings(true), $('#settingsErr').textContent = e.message
+    else if (e.network && failCount === 3) toast('Having trouble reaching TorBox. Retrying…')
   } finally { busy = false }
 }
 $('#refreshBtn').onclick = () => refresh(true)
