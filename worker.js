@@ -22,6 +22,9 @@ const TYPES = { html:'text/html; charset=utf-8', js:'text/javascript', css:'text
 
 export default {
   async fetch(request, env) {
+    // Tidy settings pasted on a phone (stray spaces or line breaks break sign-in)
+    env = { ...env }
+    for (const k of ['TRAKT_CLIENT_ID', 'TRAKT_CLIENT_SECRET', 'ALLOWED_ORIGIN']) if (typeof env[k] === 'string') env[k] = env[k].trim()
     const url = new URL(request.url)
     const origin = request.headers.get('Origin') || ''
     const norm = s => s.trim().toLowerCase().replace(/\/+$/, '')

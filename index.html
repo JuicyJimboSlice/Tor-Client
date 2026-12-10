@@ -286,7 +286,7 @@ window.__onGCastApiAvailable = ok => { window.__castOk = ok; if (ok && window.in
 // ---------- Auto-update ----------
 // Bump APP_VERSION with every release. On open (and when returning to the tab) the app
 // fetches a fresh copy of itself, and reloads if the version changed.
-const APP_VERSION = '14'
+const APP_VERSION = '15'
 async function checkForUpdate(){
   try {
     const res = await fetch(location.pathname, { cache: 'reload' })  // also refreshes Safari's saved copy
@@ -1648,7 +1648,7 @@ async function traktStatusUI(){
   const st = $('#traktStatus'), c = $('#traktConnect'), d = $('#traktDisconnect')
   if (!(SELF_HOSTED || store.proxy)){ st.textContent = 'needs the Cloudflare Worker'; c.classList.add('hidden'); d.classList.add('hidden'); return }
   if (traktConfigured === null){
-    try { const c = await (await fetch(base() + '/trakt-config', { cache: 'no-store' })).json(); traktConfigured = !!c.configured; traktClientId = c.client_id } catch { traktConfigured = false }
+    try { const c = await (await fetch(base() + '/trakt-config', { cache: 'no-store' })).json(); traktConfigured = !!c.configured; traktClientId = c.client_id ? String(c.client_id).trim() : null } catch { traktConfigured = false }
   }
   if (!traktConfigured){ st.textContent = 'not set up yet (see README)'; c.classList.add('hidden'); d.classList.toggle('hidden', !traktOn()); return }
   st.textContent = traktOn() ? `connected${trakt.user ? ' as ' + trakt.user : ''} ✓` : 'not connected'
