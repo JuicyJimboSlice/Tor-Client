@@ -1,0 +1,34 @@
+# Torrent Client (TorBox)
+
+This is a web torrent client that uses your [TorBox](https://torbox.app) account to do the downloading. TorBox fetches each torrent on its own servers, connecting to normal peers just like a desktop client. You then download the finished files from TorBox at full speed, or stream them.
+
+It's one static `index.html`, so it runs free on GitHub Pages.
+
+## Features
+- Add torrents from magnet links, info hashes, or `.torrent` files
+- See live progress, speed, seeds, peers, and time left for each torrent
+- Download single files or a whole torrent as a .zip
+- **Copy link**: paste a file's link into VLC or Infuse to stream it
+- Delete torrents, or ask trackers for more peers
+- Auto-add from a link: `https://<you>.github.io/<repo>/?magnet=<magnet-uri>`
+
+## 1. Deploy on GitHub Pages
+1. Create a public repo, for example `torrent-client`, and upload `index.html` and `README.md`. Don't upload anything that contains your API key.
+2. Go to **Settings → Pages**. Choose **Deploy from a branch**, pick `main` and `/ (root)`, then click **Save**.
+3. The app goes live at `https://<your-username>.github.io/<repo-name>/`.
+4. Open it, tap ⚙︎, paste your TorBox API key (from torbox.app → Settings), and tap **Save & test**.
+
+## 2. If it says the connection was blocked (proxy setup)
+Browsers only let a page talk to another site's API when that API allows it. If TorBox doesn't allow calls from your GitHub Pages site, use the included Cloudflare Worker as a private proxy. It's free:
+
+1. In the Cloudflare dashboard, go to **Workers & Pages → Create → Worker**. Name it something like `torbox-proxy` and deploy it.
+2. Click **Edit code**, replace the code with the contents of `worker.js`, and deploy again.
+3. Under **Settings → Variables and Secrets**, add `ALLOWED_ORIGIN` set to `https://<your-username>.github.io`. This makes sure only your site can use the proxy.
+4. In the app's ⚙︎ settings, paste the Worker's URL (for example `https://torbox-proxy.<you>.workers.dev`) into **API proxy URL** and tap **Save & test**.
+
+Don't use a public CORS proxy. It would see your API key.
+
+## Notes
+- Your API key is stored only in your browser's local storage on each device. Pages on any of your `github.io` repos share that storage, so only host your own code there.
+- Your TorBox plan's limits apply, such as active download slots and storage time.
+- Only download content you have the right to.

@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Torrent Client · TorBox</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --line:#262b36; --text:#e7e9ee; --muted:#8a92a6;
+    --accent:#4f8cff; --good:#3fbf7f; --warn:#e0a83a; --bad:#e2565b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);
+       padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  header{padding:18px 16px 8px;max-width:900px;margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  h1{font-size:20px;margin:0}
+  .sub{color:var(--muted);font-size:13px}
+  main{max-width:900px;margin:0 auto;padding:8px 16px 40px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+  .card h2{font-size:13px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  input[type=text],input[type=password],input[type=url]{flex:1 1 240px;min-width:0;padding:11px 12px;border-radius:8px;border:1px solid var(--line);background:#0c0e12;color:var(--text);font-size:16px}
+  button,.btn{appearance:none;border:0;border-radius:8px;padding:10px 14px;font-size:14px;font-weight:600;cursor:pointer;background:var(--accent);color:#fff;text-decoration:none;display:inline-block}
+  .ghost{background:transparent!important;border:1px solid var(--line)!important;color:var(--text)!important}
+  .danger{background:transparent!important;border:1px solid var(--bad)!important;color:var(--bad)!important}
+  button:disabled{opacity:.5;cursor:default}
+  label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  .stats{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+  .stats b{color:var(--text);font-weight:600}
+  .t-name{font-weight:600;word-break:break-word}
+  .bar{height:8px;background:#0c0e12;border-radius:99px;overflow:hidden;margin:8px 0}
+  .bar > i{display:block;height:100%;background:var(--accent);width:0;transition:width .4s}
+  .bar.done > i{background:var(--good)}
+  details.files{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+  details.files summary{cursor:pointer;color:var(--muted);font-size:13px}
+  .file{display:flex;align-items:center;gap:6px;padding:7px 0;font-size:13px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .file:last-child{border-bottom:0}
+  .file .n{flex:1 1 180px;min-width:0;word-break:break-all}
+  .file button{padding:6px 10px;font-size:12px}
+  .empty{color:var(--muted);text-align:center;padding:20px}
+  .note{font-size:13px;color:var(--muted)}
+  .status{font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:#0c0e12;white-space:nowrap;color:var(--accent)}
+  .status.ok{color:var(--good)} .status.warn{color:var(--warn)} .status.bad{color:var(--bad)}
+  .head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+  .hidden{display:none!important}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222838;color:var(--text);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw;z-index:9}
+  #toast.show{opacity:1}
+  .err{color:var(--bad);font-size:13px;margin-top:8px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>⇅ Torrent Client</h1>
+    <div class="sub" id="who">Powered by your TorBox account</div>
+  </div>
+  <button class="ghost" id="settingsBtn" title="Settings">⚙︎</button>
+</header>
+
+<main>
+  <!-- Settings -->
+  <section class="card hidden" id="settings">
+    <h2>Connect TorBox</h2>
+    <div class="note">Find your API key at torbox.app → Settings. It's saved only in this browser on this device.</div>
+    <label class="f" for="apiKey">API key</label>
+    <input type="password" id="apiKey" placeholder="Your TorBox API key" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label class="f" for="proxy">API proxy URL (only if direct connection fails)</label>
+    <input type="url" id="proxy" placeholder="https://torbox-proxy.yourname.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="row" style="margin-top:12px">
+      <button id="saveSettings">Save &amp; test</button>
+      <button class="danger" id="forget">Forget key</button>
+    </div>
+    <div class="err" id="settingsErr"></div>
+  </section>
+
+  <!-- Add -->
+  <section class="card" id="addCard">
+    <h2>Add torrent</h2>
+    <div class="row">
+      <input type="text" id="magnet" placeholder="Paste magnet link or info hash" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="addBtn">Add</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label class="btn ghost">Upload .torrent file<input type="file" id="torrentFile" accept=".torrent,application/x-bittorrent" hidden></label>
+    </div>
+  </section>
+
+  <div class="row" style="justify-content:space-between;margin-top:4px">
+    <div class="sub" id="summary"></div>
+    <button class="ghost" id="refreshBtn" style="padding:6px 10px;font-size:12px">Refresh</button>
+  </div>
+  <section id="list"></section>
+</main>
+<div id="toast"></div>
+
+<script>
+const API_HOST = 'https://api.torbox.app'
+const $ = s => document.querySelector(s)
+const store = {
+  get key(){ try { return localStorage.getItem('tb_key') || '' } catch { return '' } },
+  set key(v){ try { v ? localStorage.setItem('tb_key', v) : localStorage.removeItem('tb_key') } catch {} },
+  get proxy(){ try { return localStorage.getItem('tb_proxy') || '' } catch { return '' } },
+  set proxy(v){ try { v ? localStorage.setItem('tb_proxy', v) : localStorage.removeItem('tb_proxy') } catch {} },
+}
+
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show')
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 3500)
+}
+function bytes(n){
+  if (!n) return '0 B'
+  const u = ['B','KB','MB','GB','TB']; const i = Math.min(Math.floor(Math.log(n)/Math.log(1024)), u.length-1)
+  return (n/Math.pow(1024,i)).toFixed(i ? 1 : 0) + ' ' + u[i]
+}
+function eta(s){
+  if (!s || s <= 0 || s > 8640000) return '—'
+  const h = Math.floor(s/3600), m = Math.floor(s%3600/60)
+  return h ? `${h}h ${m}m` : m ? `${m}m ${s%60}s` : `${s}s`
+}
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])) }
+
+// ---------- API ----------
+function base(){ return (store.proxy || API_HOST).replace(/\/+$/, '') }
+
+async function api(path, { method = 'GET', body, json } = {}){
+  const headers = { Authorization: 'Bearer ' + store.key }
+  let payload = body
+  if (json){ headers['Content-Type'] = 'application/json'; payload = JSON.stringify(json) }
+  let res
+  try {
+    res = await fetch(base() + '/v1/api' + path, { method, headers, body: payload })
+  } catch (e) {
+    const err = new Error(store.proxy
+      ? 'Could not reach your proxy. Check the proxy URL.'
+      : 'Your browser blocked the direct connection to TorBox. Set up the proxy (see README) and paste its URL in Settings.')
+    err.network = true; throw err
+  }
+  let data = null
+  try { data = await res.json() } catch {}
+  if (!res.ok || (data && data.success === false)){
+    throw new Error((data && (data.detail || data.error)) || `TorBox error ${res.status}`)
+  }
+  return data
+}
+
+// ---------- Settings ----------
+function showSettings(show){
+  $('#settings').classList.toggle('hidden', !show)
+  $('#apiKey').value = store.key
+  $('#proxy').value = store.proxy
+  $('#settingsErr').textContent = ''
+}
+$('#settingsBtn').onclick = () => showSettings($('#settings').classList.contains('hidden'))
+$('#saveSettings').onclick = async () => {
+  store.key = $('#apiKey').value.trim()
+  store.proxy = $('#proxy').value.trim()
+  $('#settingsErr').textContent = ''
+  if (!store.key) return $('#settingsErr').textContent = 'Enter your API key.'
+  const ok = await testConnection()
+  if (ok){ showSettings(false); refresh(true) }
+}
+$('#forget').onclick = () => {
+  store.key = ''; $('#apiKey').value = ''; $('#list').innerHTML = ''; $('#who').textContent = 'Not connected'
+  toast('API key removed from this browser')
+}
+
+async function testConnection(){
+  try {
+    const r = await api('/user/me')
+    const u = r.data || {}
+    const plans = {0:'Free',1:'Essential',2:'Pro',3:'Standard'}
+    $('#who').textContent = `Connected${u.email ? ' as ' + u.email : ''}${u.plan != null ? ' · ' + (plans[u.plan] || 'Plan ' + u.plan) : ''}`
+    return true
+  } catch (e) {
+    $('#settingsErr').textContent = e.message
+    $('#who').textContent = 'Not connected'
+    showSettings(true); $('#settingsErr').textContent = e.message
+    return false
+  }
+}
+
+// ---------- Add ----------
+function normalizeInput(v){
+  v = v.trim()
+  if (/^[a-f0-9]{40}$/i.test(v) || /^[a-z2-7]{32}$/i.test(v)) return 'magnet:?xt=urn:btih:' + v
+  return v
+}
+async function addTorrent({ magnet, file }){
+  if (!store.key) return showSettings(true)
+  const fd = new FormData()
+  if (magnet) fd.append('magnet', magnet)
+  if (file) fd.append('file', file, file.name)
+  $('#addBtn').disabled = true
+  try {
+    const r = await api('/torrents/createtorrent', { method: 'POST', body: fd })
+    toast(r.detail || 'Added to TorBox')
+    refresh(true)
+  } catch (e) { toast('Could not add: ' + e.message) }
+  finally { $('#addBtn').disabled = false }
+}
+$('#addBtn').onclick = () => {
+  const v = normalizeInput($('#magnet').value)
+  if (!v) return
+  if (!v.startsWith('magnet:')) return toast('That doesn\'t look like a magnet link or info hash')
+  addTorrent({ magnet: v }); $('#magnet').value = ''
+}
+$('#magnet').addEventListener('keydown', e => { if (e.key === 'Enter') $('#addBtn').click() })
+$('#torrentFile').onchange = e => { const f = e.target.files[0]; if (f) addTorrent({ file: f }); e.target.value = '' }
+
+// ---------- List ----------
+let torrents = []
+const openDetails = new Set()
+
+function stateClass(t){
+  const s = (t.download_state || '').toLowerCase()
+  if (t.download_finished || t.download_present || s.includes('cached') || s.includes('completed') || s.includes('uploading')) return 'ok'
+  if (s.includes('stalled') || s.includes('paused') || s.includes('queued') || s.includes('meta')) return 'warn'
+  if (s.includes('error') || s.includes('failed')) return 'bad'
+  return ''
+}
+function isReady(t){ return !!(t.download_present || t.download_finished) }
+
+function render(){
+  const list = $('#list')
+  if (!torrents.length){
+    list.innerHTML = '<div class="card empty">No torrents in your TorBox yet. Paste a magnet link above.</div>'
+    $('#summary').textContent = ''
+    return
+  }
+  const active = torrents.filter(t => !isReady(t)).length
+  $('#summary').textContent = `${torrents.length} torrent${torrents.length === 1 ? '' : 's'}${active ? ` · ${active} in progress` : ''}`
+  list.innerHTML = torrents.map(t => {
+    const pct = Math.max(0, Math.min(100, (t.progress || 0) * 100))
+    const ready = isReady(t)
+    const files = t.files || []
+    return `
+    <div class="card" data-id="${t.id}">
+      <div class="head">
+        <div class="t-name">${esc(t.name || t.hash)}</div>
+        <span class="status ${stateClass(t)}">${esc(ready ? 'ready' : (t.download_state || 'queued'))}</span>
+      </div>
+      <div class="bar ${ready ? 'done' : ''}"><i style="width:${ready ? 100 : pct.toFixed(1)}%"></i></div>
+      <div class="stats">
+        <span><b>${ready ? '100' : pct.toFixed(1)}%</b></span>
+        <span>Size <b>${bytes(t.size)}</b></span>
+        ${ready ? '' : `<span>↓ <b>${bytes(t.download_speed)}/s</b></span>
+        <span>Seeds <b>${t.seeds ?? 0}</b></span>
+        <span>Peers <b>${t.peers ?? 0}</b></span>
+        <span>ETA <b>${eta(t.eta)}</b></span>`}
+      </div>
+      <div class="row" style="margin-top:10px">
+        ${ready && files.length > 1 ? `<button data-a="zip">Download all (.zip)</button>` : ''}
+        ${ready && files.length === 1 ? `<button data-a="dl" data-f="${files[0].id}">Download</button>` : ''}
+        ${!ready ? `<button class="ghost" data-a="reannounce">Find more peers</button>` : ''}
+        <button class="danger" data-a="delete">Delete</button>
+      </div>
+      ${files.length ? `
+      <details class="files" ${openDetails.has(t.id) ? 'open' : ''}>
+        <summary>${files.length} file${files.length === 1 ? '' : 's'}</summary>
+        ${files.map(f => `
+          <div class="file">
+            <span class="n">${esc(f.short_name || f.name)} <span style="color:var(--muted)">(${bytes(f.size)})</span></span>
+            ${ready ? `<button class="ghost" data-a="copy" data-f="${f.id}">Copy link</button>
+                       <button data-a="dl" data-f="${f.id}">Download</button>` : ''}
+          </div>`).join('')}
+      </details>` : ''}
+    </div>`
+  }).join('')
+}
+
+$('#list').addEventListener('toggle', e => {
+  const card = e.target.closest('[data-id]'); if (!card) return
+  const id = +card.dataset.id
+  e.target.open ? openDetails.add(id) : openDetails.delete(id)
+}, true)
+
+$('#list').addEventListener('click', async e => {
+  const b = e.target.closest('[data-a]'); if (!b) return
+  const id = +b.closest('[data-id]').dataset.id
+  const a = b.dataset.a, fileId = b.dataset.f
+  try {
+    if (a === 'dl' || a === 'zip'){
+      // Open a fresh tab first (synchronously) so iOS Safari doesn't block it as a popup
+      const w = window.open('', '_blank')
+      try {
+        const url = await getLink(id, fileId, a === 'zip')
+        if (w) w.location = url; else location.href = url
+      } catch (err) { if (w) w.close(); throw err }
+    } else if (a === 'copy'){
+      const url = await getLink(id, fileId, false)
+      try { await navigator.clipboard.writeText(url); toast('Link copied. Paste it into VLC or Infuse to stream.') }
+      catch { prompt('Copy this link:', url) }
+    } else if (a === 'delete'){
+      if (!confirm('Delete this torrent from your TorBox account?')) return
+      await api('/torrents/controltorrent', { method: 'POST', json: { torrent_id: id, operation: 'delete' } })
+      toast('Deleted'); refresh(true)
+    } else if (a === 'reannounce'){
+      await api('/torrents/controltorrent', { method: 'POST', json: { torrent_id: id, operation: 'reannounce' } })
+      toast('Asked trackers for more peers')
+    }
+  } catch (err) { toast(err.message) }
+})
+
+async function getLink(torrentId, fileId, zip){
+  const q = new URLSearchParams({ token: store.key, torrent_id: torrentId })
+  if (zip) q.set('zip_link', 'true'); else q.set('file_id', fileId)
+  const r = await api('/torrents/requestdl?' + q)
+  if (!r.data) throw new Error('TorBox did not return a download link')
+  return r.data
+}
+
+let busy = false
+async function refresh(force){
+  if (!store.key || busy) return
+  if (document.hidden && !force) return
+  busy = true
+  try {
+    const r = await api('/torrents/mylist?bypass_cache=true')
+    torrents = (r.data || []).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    render()
+  } catch (e) {
+    if (force) toast(e.message)
+    if (e.network) showSettings(true), $('#settingsErr').textContent = e.message
+  } finally { busy = false }
+}
+$('#refreshBtn').onclick = () => refresh(true)
+
+// Poll faster while something is downloading
+function schedule(){
+  const active = torrents.some(t => !isReady(t))
+  setTimeout(async () => { await refresh(); schedule() }, active ? 5000 : 30000)
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true) })
+
+// Start
+;(async () => {
+  if (!store.key){ $('#who').textContent = 'Not connected'; showSettings(true); render(); return }
+  if (await testConnection()) await refresh(true)
+  // ?magnet=... auto-add
+  const m = new URLSearchParams(location.search).get('magnet')
+  if (m && m.startsWith('magnet:')){ history.replaceState(null, '', location.pathname); addTorrent({ magnet: m }) }
+  schedule()
+})()
+</script>
+</body>
+</html>
