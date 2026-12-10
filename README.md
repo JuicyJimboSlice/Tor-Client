@@ -5,7 +5,8 @@ This is a web torrent client that uses your [TorBox](https://torbox.app) account
 It's one static `index.html`, so it runs free on GitHub Pages.
 
 ## Features
-- **Search** TorBox's index. Results already cached on TorBox are marked ⚡ Instant and listed first. Tap **Add** to send one to your account.
+- **Search** the public [Torrents.csv](https://torrents-csv.com) index through your Worker. Results TorBox already has are marked ⚡ Instant and listed first. Tap **Add** to send one to your account.
+- **Web search buttons**: add your own sites in ⚙︎ Settings (one per line, `Name | https://site/search?q=%s`). Copy a magnet link there, then tap **Paste & add**.
 - Add torrents from magnet links, info hashes, or `.torrent` files
 - See live progress, speed, seeds, peers, and time left for each torrent
 - Download single files or a whole torrent as a .zip

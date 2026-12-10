@@ -84,6 +84,8 @@
     <input type="password" id="apiKey" placeholder="Your TorBox API key" autocomplete="off" autocapitalize="off" spellcheck="false">
     <label class="f" for="proxy">API proxy URL (only if direct connection fails)</label>
     <input type="url" id="proxy" placeholder="https://torbox-proxy.yourname.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label class="f" for="sitesText">Web search sites (optional). One per line: <code>Name | https://site/search?q=%s</code></label>
+    <textarea id="sitesText" rows="3" style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#0c0e12;color:var(--text);font-size:14px;font-family:ui-monospace,Menlo,monospace" autocapitalize="off" spellcheck="false"></textarea>
     <div class="row" style="margin-top:12px">
       <button id="saveSettings">Save &amp; test</button>
       <button class="danger" id="forget">Forget key</button>
@@ -103,6 +105,10 @@
       <button class="ghost hidden" id="clearSearch" style="padding:6px 10px;font-size:12px">Clear results</button>
     </div>
     <div id="results"></div>
+    <div id="webSites" class="hidden" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+      <div class="note" style="margin-bottom:6px">Search the web. Copy a magnet link there, then tap Paste &amp; add below.</div>
+      <div class="row" id="webSiteBtns"></div>
+    </div>
   </section>
 
   <!-- Add -->
@@ -113,6 +119,7 @@
       <button id="addBtn">Add</button>
     </div>
     <div class="row" style="margin-top:8px">
+      <button class="ghost" id="pasteBtn">Paste &amp; add</button>
       <label class="btn ghost">Upload .torrent file<input type="file" id="torrentFile" accept=".torrent,application/x-bittorrent" hidden></label>
     </div>
   </section>
@@ -195,12 +202,15 @@ function showSettings(show){
   $('#settings').classList.toggle('hidden', !show)
   $('#apiKey').value = store.key
   $('#proxy').value = store.proxy
+  $('#sitesText').value = sites().map(x => `${x.name} | ${x.url}`).join('\n')
   $('#settingsErr').textContent = ''
 }
 $('#settingsBtn').onclick = () => showSettings($('#settings').classList.contains('hidden'))
 $('#saveSettings').onclick = async () => {
   store.key = $('#apiKey').value.trim()
   store.proxy = $('#proxy').value.trim()
+  try { localStorage.setItem('tb_sites', JSON.stringify(parseSites($('#sitesText').value))) } catch {}
+  renderSites()
   $('#settingsErr').textContent = ''
   if (!store.key) return $('#settingsErr').textContent = 'Enter your API key.'
   const ok = await testConnection()
@@ -356,56 +366,83 @@ $('#list').addEventListener('click', async e => {
   } catch (err) { toast(err.message) }
 })
 
-// ---------- Search ----------
-const SEARCH_HOST = 'https://search-api.torbox.app'
-let results = []
+// ---------- Search (Torrents.csv + TorBox cache check) ----------
+const TCSV_HOST = 'https://torrents-csv.com/service'
+let results = [], nextCursor = null, lastQuery = ''
 
-function searchBase(){ return store.proxy ? base() + '/search' : SEARCH_HOST }
+function tcsvBase(){ return store.proxy ? base() + '/tcsv' : TCSV_HOST }
 
-async function searchTorrents(q){
+async function searchTorrents(q, more){
   if (!store.key) return showSettings(true)
   const out = $('#results')
-  out.innerHTML = '<div class="note" style="padding:10px 0">Searching…</div>'
+  if (!more){ results = []; nextCursor = null; lastQuery = q; out.innerHTML = '<div class="note" style="padding:10px 0">Searching…</div>' }
   $('#searchBtn').disabled = true
   try {
+    const params = new URLSearchParams({ q })
+    if (more && nextCursor != null) params.set('after', nextCursor)
     let res
-    try {
-      res = await fetch(`${searchBase()}/torrents/search/${encodeURIComponent(q)}?metadata=false&check_cache=true&check_owned=true`,
-        { headers: { Authorization: 'Bearer ' + store.key } })
-    } catch {
+    try { res = await fetch(`${tcsvBase()}/search?${params}`) }
+    catch {
       throw new Error(store.proxy
-        ? 'Could not reach your proxy for search. Update the Worker code from worker.js in the repo.'
-        : 'Your browser blocked the direct connection to TorBox search. Set up the proxy (see README).')
+        ? 'Could not reach search through your proxy. Update the Worker code from worker.js in the repo.'
+        : 'Search needs the Cloudflare proxy. Set it up (see README) and add its URL in Settings.')
     }
     const data = await res.json().catch(() => null)
-    if (!res.ok || !data || data.success === false) throw new Error((data && (data.detail || data.error)) || `Search error ${res.status}`)
-    const d = data.data
-    const list = Array.isArray(d) ? d : (d && (d.torrents || d.results)) || []
-    results = list.map(r => ({
-      title: r.raw_title || r.title || r.name || r.hash,
-      hash: r.hash || r.info_hash,
-      magnet: r.magnet || (r.hash ? `magnet:?xt=urn:btih:${r.hash}&dn=${encodeURIComponent(r.raw_title || r.title || '')}` : ''),
-      size: r.size || r.total_size || 0,
-      seeders: r.last_known_seeders ?? r.seeders ?? r.seeds ?? 0,
-      cached: !!r.cached,
-      owned: !!r.owned,
-      source: r.tracker || r.indexer || r.source || '',
-      age: r.age || '',
-    })).filter(r => r.magnet)
-      .sort((a, b) => (b.cached - a.cached) || (b.seeders - a.seeders))
+    if (!res.ok || !data) throw new Error(`Search error ${res.status}`)
+    const list = Array.isArray(data) ? data : (data.torrents || [])
+    nextCursor = Array.isArray(data) ? null : (data.next ?? null)
+    const batch = list.map(r => {
+      const hash = String(r.infohash || r.hash || '').toLowerCase()
+      const title = r.name || r.title || hash
+      return {
+        title, hash,
+        magnet: hash ? `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(title)}` : '',
+        size: r.size_bytes || r.size || 0,
+        seeders: r.seeders ?? 0,
+        created: r.created_unix || 0,
+        cached: false, owned: false,
+      }
+    }).filter(r => r.hash && !results.some(x => x.hash === r.hash))
+    const owned = new Set(torrents.map(t => String(t.hash || '').toLowerCase()))
+    batch.forEach(r => { r.owned = owned.has(r.hash) })
+    results = results.concat(batch)
     renderResults()
+    markCached(batch)
   } catch (e) {
     out.innerHTML = `<div class="err">${esc(e.message)}</div>`
   } finally { $('#searchBtn').disabled = false }
 }
 
+// Ask TorBox which results are already on its servers (instant)
+async function markCached(batch){
+  const hashes = batch.map(r => r.hash)
+  for (let i = 0; i < hashes.length; i += 50){
+    try {
+      const chunk = hashes.slice(i, i + 50)
+      const r = await api('/torrents/checkcached?' + new URLSearchParams({ hash: chunk.join(','), format: 'list', list_files: 'false' }))
+      const d = r.data || []
+      const hits = new Set(Array.isArray(d) ? d.map(x => String(x.hash || '').toLowerCase()) : Object.keys(d).map(k => k.toLowerCase()))
+      batch.forEach(x => { if (hits.has(x.hash)) x.cached = true })
+    } catch { /* cache check is a bonus; ignore failures */ }
+  }
+  renderResults()
+}
+
+function age(unix){
+  if (!unix) return ''
+  const d = (Date.now()/1000 - unix) / 86400
+  return d < 1 ? 'today' : d < 30 ? Math.floor(d) + 'd ago' : d < 365 ? Math.floor(d/30) + 'mo ago' : Math.floor(d/365) + 'y ago'
+}
+
 function renderResults(){
   const out = $('#results')
-  const shown = $('#onlyCached').checked ? results.filter(r => r.cached) : results
+  const shown = ($('#onlyCached').checked ? results.filter(r => r.cached) : results.slice())
+    .sort((a, b) => (b.cached - a.cached) || (b.seeders - a.seeders))
   $('#clearSearch').classList.toggle('hidden', !results.length)
-  if (!results.length){ out.innerHTML = '<div class="note" style="padding:10px 0">No results.</div>'; return }
-  if (!shown.length){ out.innerHTML = '<div class="note" style="padding:10px 0">No instant results. Untick "Instant only" to see everything.</div>'; return }
-  out.innerHTML = shown.slice(0, 60).map((r, i) => `
+  if (!results.length){ out.innerHTML = '<div class="note" style="padding:10px 0">No results. Try fewer words, or search the web below.</div>'; return }
+  let html = !shown.length
+    ? '<div class="note" style="padding:10px 0">No instant results. Untick "Instant only" to see everything.</div>'
+    : shown.map(r => `
     <div class="res">
       <div class="info">
         <div class="rt">${esc(r.title)}</div>
@@ -413,25 +450,60 @@ function renderResults(){
           ${r.cached ? '<span class="c">⚡ Instant</span>' : ''}
           ${r.size ? `<span>${bytes(r.size)}</span>` : ''}
           <span>▲ ${r.seeders} seeds</span>
-          ${r.source ? `<span>${esc(r.source)}</span>` : ''}
-          ${r.age ? `<span>${esc(r.age)}</span>` : ''}
+          ${r.created ? `<span>${age(r.created)}</span>` : ''}
         </div>
       </div>
-      ${r.owned ? '<button class="ghost" disabled>Added</button>' : `<button data-r="${results.indexOf(r)}">Add</button>`}
+      ${r.owned ? '<button class="ghost" disabled>Added</button>' : `<button data-r="${esc(r.hash)}">Add</button>`}
     </div>`).join('')
+  if (nextCursor != null) html += '<div class="row" style="justify-content:center;margin-top:10px"><button class="ghost" id="moreBtn">Load more</button></div>'
+  out.innerHTML = html
 }
 
 $('#searchBtn').onclick = () => { const q = $('#searchQ').value.trim(); if (q) searchTorrents(q) }
 $('#searchQ').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.target.blur(); $('#searchBtn').click() } })
 $('#onlyCached').onchange = renderResults
-$('#clearSearch').onclick = () => { results = []; $('#results').innerHTML = ''; $('#searchQ').value = ''; $('#clearSearch').classList.add('hidden') }
+$('#clearSearch').onclick = () => { results = []; nextCursor = null; $('#results').innerHTML = ''; $('#searchQ').value = ''; $('#clearSearch').classList.add('hidden') }
 $('#results').addEventListener('click', async e => {
+  if (e.target.id === 'moreBtn'){ e.target.disabled = true; e.target.textContent = 'Loading…'; return searchTorrents(lastQuery, true) }
   const b = e.target.closest('[data-r]'); if (!b) return
-  const r = results[+b.dataset.r]
+  const r = results.find(x => x.hash === b.dataset.r)
   b.disabled = true; b.textContent = 'Adding…'
   if (await addTorrent({ magnet: r.magnet })){ r.owned = true; b.textContent = 'Added' }
   else { b.disabled = false; b.textContent = 'Add' }
 })
+
+// ---------- Web search sites (your own list, set in Settings) ----------
+function sites(){
+  try { return JSON.parse(localStorage.getItem('tb_sites') || '[]') } catch { return [] }
+}
+function parseSites(text){
+  return text.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const i = l.indexOf('|')
+    const name = i > -1 ? l.slice(0, i).trim() : ''
+    const url = (i > -1 ? l.slice(i + 1) : l).trim()
+    return { name: name || (url.match(/^https?:\/\/([^/]+)/i) || [,'Site'])[1], url }
+  }).filter(s => /^https?:\/\//i.test(s.url) && s.url.includes('%s'))
+}
+function renderSites(){
+  const list = sites(), box = $('#webSites')
+  box.classList.toggle('hidden', !list.length)
+  $('#webSiteBtns').innerHTML = list.map((s, i) => `<button class="ghost" data-site="${i}" style="padding:6px 10px;font-size:12px">${esc(s.name)} ↗</button>`).join('')
+}
+$('#webSiteBtns').addEventListener('click', e => {
+  const b = e.target.closest('[data-site]'); if (!b) return
+  const q = $('#searchQ').value.trim()
+  if (!q) return toast('Type what to search for first')
+  window.open(sites()[+b.dataset.site].url.replace('%s', encodeURIComponent(q)), '_blank', 'noopener')
+})
+$('#pasteBtn').onclick = async () => {
+  try {
+    const t = (await navigator.clipboard.readText()).trim()
+    if (!t) return toast('Clipboard is empty')
+    $('#magnet').value = t
+    if (normalizeInput(t).startsWith('magnet:')) $('#addBtn').click()
+  } catch { toast('Allow paste, or long-press the box and tap Paste') }
+}
+renderSites()
 
 // ---------- Player ----------
 const VIDEO_NATIVE = ['mp4','m4v','mov','webm']

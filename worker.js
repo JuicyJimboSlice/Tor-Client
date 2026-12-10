@@ -5,7 +5,7 @@
 // Then under Settings → Variables, add ALLOWED_ORIGIN = https://<your-username>.github.io
 
 const TARGET = 'https://api.torbox.app'
-const SEARCH_TARGET = 'https://search-api.torbox.app'
+const TCSV_TARGET = 'https://torrents-csv.com/service'  // public torrent index used for search
 
 export default {
   async fetch(request, env) {
@@ -31,13 +31,13 @@ export default {
     const url = new URL(request.url)
     let upstreamUrl
     if (url.pathname.startsWith('/v1/api/')) upstreamUrl = TARGET + url.pathname + url.search
-    else if (url.pathname.startsWith('/search/')) upstreamUrl = SEARCH_TARGET + url.pathname.slice('/search'.length) + url.search
+    else if (url.pathname.startsWith('/tcsv/')) upstreamUrl = TCSV_TARGET + url.pathname.slice('/tcsv'.length) + url.search
     else return new Response('Not found', { status: 404, headers: cors })
 
     const upstream = await fetch(upstreamUrl, {
       method: request.method,
       headers: {
-        'Authorization': request.headers.get('Authorization') || '',
+        ...(upstreamUrl.startsWith(TARGET) ? { 'Authorization': request.headers.get('Authorization') || '' } : { 'User-Agent': 'tor-client-proxy' }),
         ...(request.headers.get('Content-Type') ? { 'Content-Type': request.headers.get('Content-Type') } : {}),
       },
       body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body,
